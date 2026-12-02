@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { estimate, formatRange, type Derived, type Traject } from '../logic';
-import { useData, useDerived } from '../store';
+import { setHideDone, useData, useDerived, useHideDone } from '../store';
 import type { AppData } from '../types';
-import { Icon, ProjectIcon, ScreenShell, STATE_LABEL } from '../ui';
+import { Icon, ProjectIcon, ScreenShell, STATE_LABEL, toast } from '../ui';
 import type { Nav } from '../App';
 
 /** Eén korte regel onder een project, met de vaste woorden Kan nu · Bezig · Wacht · Klaar. */
@@ -35,6 +35,30 @@ export function Row({ id, nav }: { id: string; nav: Nav }) {
         <span className="row-sub">{subFor(id, data, d)}</span>
       </span>
     </button>
+  );
+}
+
+/** Knop in de navigatiebalk: afgeronde projecten verbergen of tonen. Gevuld = filter staat aan. */
+export function DoneFilterButton() {
+  const hide = useHideDone();
+  return (
+    <button className={`icon-btn ${hide ? 'filled' : 'plain'}`} aria-pressed={hide} aria-label={hide ? 'Toon afgeronde projecten' : 'Verberg afgeronde projecten'}
+      onClick={() => { setHideDone(!hide); toast(hide ? 'Afgeronde projecten zichtbaar' : 'Afgeronde projecten verborgen'); }}>
+      <Icon name="filter" size={20} stroke={hide ? 2.2 : 2} />
+    </button>
+  );
+}
+
+/** Regel onderaan als er iets verborgen is, zodat niemand zich afvraagt waar het gebleven is. */
+export function HiddenNote() {
+  const data = useData();
+  const hide = useHideDone();
+  const n = Object.values(data.projects).filter((p) => p.status === 'klaar').length;
+  if (!hide || n === 0) return null;
+  return (
+    <p className="row-sub" style={{ textAlign: 'center', fontSize: 13, margin: '6px 0 0' }}>
+      {n} afgeronde {n === 1 ? 'project' : 'projecten'} verborgen · <button className="link-btn" onClick={() => setHideDone(false)}>Toon</button>
+    </p>
   );
 }
 
@@ -97,12 +121,12 @@ function RouteCard({ nav }: { nav: Nav }) {
 function TrajectCard({ t, nav }: { t: Traject; nav: Nav }) {
   const data = useData();
   const d = useDerived();
+  const hide = useHideDone();
   const [open, setOpen] = useState(false);
-  const [showDone, setShowDone] = useState(false);
   const complete = t.done === t.ids.length;
   const next = t.ids.find((i) => d.state[i] === 'bezig') ?? t.ids.find((i) => d.state[i] === 'beschikbaar');
-  // bij een afgerond traject altijd alles tonen, anders lijkt het leeg
-  const shown = complete || showDone ? t.ids : t.ids.filter((i) => data.projects[i].status !== 'klaar');
+  // een afgerond traject is alleen zichtbaar als het filter uit staat; dan alles tonen
+  const shown = hide && !complete ? t.ids.filter((i) => data.projects[i].status !== 'klaar') : t.ids;
   return (
     <div className="card traject-card">
       <button className="traject-head tappable" onClick={() => setOpen(!open)} aria-expanded={open}>
@@ -121,11 +145,6 @@ function TrajectCard({ t, nav }: { t: Traject; nav: Nav }) {
       {open && (
         <div className="traject-body fade-in">
           {shown.map((id) => <Row key={id} id={id} nav={nav} />)}
-          {t.done > 0 && !complete && (
-            <button className="link-btn" style={{ fontSize: 14, padding: '10px 0' }} onClick={() => setShowDone(!showDone)}>
-              {showDone ? 'Verberg voltooide' : `Toon voltooide (${t.done})`}
-            </button>
-          )}
         </div>
       )}
     </div>
@@ -135,26 +154,29 @@ function TrajectCard({ t, nav }: { t: Traject; nav: Nav }) {
 function LosseKlussen({ nav }: { nav: Nav }) {
   const data = useData();
   const d = useDerived();
+  const hide = useHideDone();
   const [open, setOpen] = useState(false);
   const openIds = d.losse.filter((i) => data.projects[i].status !== 'klaar');
   const done = d.losse.length - openIds.length;
+  const shown = hide ? openIds : d.losse;
+  if (!shown.length) return null;
   return (
     <div className="card traject-card">
       <button className="traject-head tappable" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className="row-main" style={{ gap: 2 }}>
           <span style={{ fontSize: 16, fontWeight: 600 }}>Losse klussen</span>
-          <span className="row-sub" style={{ fontSize: 13 }}>{openIds.length} te doen{done ? ` · ${done} klaar` : ''}</span>
+          <span className="row-sub" style={{ fontSize: 13 }}>{openIds.length} te doen{done && !hide ? ` · ${done} klaar` : ''}</span>
         </span>
         <span className={`collapse-btn${open ? ' open' : ''}`}><Icon name="chevronDown" size={16} stroke={2.5} /></span>
       </button>
-      {open && <div className="traject-body fade-in">{d.losse.map((id) => <Row key={id} id={id} nav={nav} />)}</div>}
+      {open && <div className="traject-body fade-in">{shown.map((id) => <Row key={id} id={id} nav={nav} />)}</div>}
     </div>
   );
 }
 
 function Trajecten({ nav }: { nav: Nav }) {
   const d = useDerived();
-  const [showFinished, setShowFinished] = useState(false);
+  const hide = useHideDone();
   const active = d.trajecten.filter((t) => t.done < t.ids.length);
   const finished = d.trajecten.filter((t) => t.done === t.ids.length);
   return (
@@ -165,14 +187,8 @@ function Trajecten({ nav }: { nav: Nav }) {
       )}
       {active.map((t) => <TrajectCard key={t.id} t={t} nav={nav} />)}
       {d.losse.length > 0 && <LosseKlussen nav={nav} />}
-      {finished.length > 0 && (
-        <>
-          <button className="link-btn" style={{ fontSize: 15, padding: '6px 4px', textAlign: 'left' }} onClick={() => setShowFinished(!showFinished)}>
-            {showFinished ? 'Verberg voltooide trajecten' : `Toon voltooide trajecten (${finished.length})`}
-          </button>
-          {showFinished && finished.map((t) => <TrajectCard key={t.id} t={t} nav={nav} />)}
-        </>
-      )}
+      {!hide && finished.map((t) => <TrajectCard key={t.id} t={t} nav={nav} />)}
+      <HiddenNote />
       {d.trajecten.length === 0 && (
         <p className="row-sub" style={{ fontSize: 13, lineHeight: 1.4, padding: '0 4px', margin: 0 }}>
           Geef bij een project aan waarop het wacht. Dan ontstaat hier vanzelf een traject.
@@ -297,7 +313,7 @@ export function PlanScreen({ nav }: { nav: Nav }) {
   const [mode, setMode] = useState<'trajecten' | 'matrix'>('trajecten');
   const data = useData();
   return (
-    <ScreenShell title="Plan" right={<button className="icon-btn filled" aria-label="Nieuw project" onClick={() => nav.openNew()}><Icon name="plus" size={18} stroke={2.5} /></button>}>
+    <ScreenShell title="Plan" left={<DoneFilterButton />} right={<button className="icon-btn filled" aria-label="Nieuw project" onClick={() => nav.openNew()}><Icon name="plus" size={18} stroke={2.5} /></button>}>
       <div className="segmented" style={{ margin: '12px 0' }}>
         <button className={mode === 'trajecten' ? 'on' : ''} onClick={() => setMode('trajecten')}>Trajecten</button>
         <button className={mode === 'matrix' ? 'on' : ''} onClick={() => setMode('matrix')}>Matrix</button>
@@ -312,30 +328,34 @@ export function PlanScreen({ nav }: { nav: Nav }) {
 export function RuimtesScreen({ nav }: { nav: Nav }) {
   const data = useData();
   const d = useDerived();
+  const hide = useHideDone();
   const groups = new Map<string, string[]>();
   for (const p of Object.values(data.projects)) {
+    if (hide && p.status === 'klaar') continue;
     const r = p.room || 'Zonder ruimte';
     groups.set(r, [...(groups.get(r) ?? []), p.id]);
   }
   const rooms = [...groups.keys()].sort((a, b) => a.localeCompare(b, 'nl'));
   const order = ['bezig', 'beschikbaar', 'op_slot', 'klaar'];
   return (
-    <ScreenShell title="Ruimtes" right={<button className="icon-btn filled" aria-label="Nieuw project" onClick={() => nav.openNew()}><Icon name="plus" size={18} stroke={2.5} /></button>}>
+    <ScreenShell title="Ruimtes" left={<DoneFilterButton />} right={<button className="icon-btn filled" aria-label="Nieuw project" onClick={() => nav.openNew()}><Icon name="plus" size={18} stroke={2.5} /></button>}>
       <div className="stack" style={{ marginTop: 14 }}>
-        {rooms.length === 0 && <div className="empty"><p>Nog geen projecten.</p></div>}
+        {rooms.length === 0 && <div className="empty"><p>{Object.keys(data.projects).length ? 'Alles is klaar. Goed bezig!' : 'Nog geen projecten.'}</p></div>}
         {rooms.map((r) => {
           const ids = groups.get(r)!.sort((a, b) => order.indexOf(d.state[a]) - order.indexOf(d.state[b]));
-          const done = ids.filter((i) => data.projects[i].status === 'klaar').length;
+          const all = Object.values(data.projects).filter((p) => (p.room || 'Zonder ruimte') === r);
+          const done = all.filter((p) => p.status === 'klaar').length;
           return (
             <div className="section" key={r}>
               <div className="section-head">
                 <span className="section-label">{r}</span>
-                <span className="section-meta">{done} van {ids.length} klaar</span>
+                <span className="section-meta">{done} van {all.length} klaar</span>
               </div>
               <div className="list">{ids.map((id) => <Row key={id} id={id} nav={nav} />)}</div>
             </div>
           );
         })}
+        <HiddenNote />
       </div>
     </ScreenShell>
   );
