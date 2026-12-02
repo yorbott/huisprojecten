@@ -2,8 +2,12 @@
 import * as esbuild from 'esbuild';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 
 const serve = process.argv.includes('--serve');
+
+// iconen genereren uit de Lucide-set (src/icons.ts en public/icons-all.json)
+execFileSync(process.execPath, ['scripts/gen-icons.mjs'], { stdio: 'inherit' });
 const out = 'dist';
 
 await rm(out, { recursive: true, force: true });
