@@ -1,3 +1,5 @@
 node_modules
 dist
 tsconfig.local.json
+src/icons.ts
+public/icons-all.json
