@@ -16,7 +16,7 @@ Je gegevens staan op je telefoon. Maak via ⚙︎ › *Back-up exporteren* af en
 
 - **Nu**: huis-level, net vrijgekomen projecten, wat er bezig is en wat beschikbaar is (beste keuze eerst)
 - **Plan**: trajecten met stap X van Y, losse klussen, doel met de route ernaartoe en de kosten daarvan, plus de impact/moeite-matrix
-- **Project**: kosten (schatting, offertes, werkelijk), afhankelijkheden (moet eerst / liever eerst), stappen en notities
+- **Project**: eigen icoon (vanzelf gekozen op naam en ruimte), ontwerp met varianten (foto's, voordelen, nadelen, kosten), kosten (schatting, offertes, werkelijk), afhankelijkheden (moet eerst / liever eerst), stappen en notities
 - **Afronden**: punten, wat er vrijkomt en de werkelijke kosten
 - Donkere modus, terugvegen vanaf de linkerrand, offline werken
 
@@ -43,3 +43,12 @@ Elke push naar `main` wordt automatisch gebouwd en op GitHub Pages gezet (zie `.
 2. Ruimtes met foto's, Ideeën-inbox, voor/na-foto's
 3. Samen gebruiken via de privé-repo `huisprojecten-data`, koppelen met een QR-code
 4. Afwerking: zoeken, introductie, automatische fases (later)
+
+## Iconen
+
+Projecticonen komen uit [Lucide](https://lucide.dev) (ISC-licentie), via het pakket `react-icons`. Bij elke build maakt `scripts/gen-icons.mjs` daar twee bestanden van:
+
+- `src/icons.ts`: een overzichtelijke set met Nederlandse namen en zoekwoorden (zie `scripts/icon-catalog.json`);
+- `public/icons-all.json`: alle 1500+ iconen, die de app pas laadt als je ze nodig hebt.
+
+Beide bestanden worden niet in git bewaard.
