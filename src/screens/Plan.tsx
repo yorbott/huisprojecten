@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { estimate, formatRange, type Derived, type Traject } from '../logic';
 import { useData, useDerived } from '../store';
 import type { AppData } from '../types';
-import { Icon, ScreenShell, STATE_LABEL, StateNode } from '../ui';
+import { Icon, ProjectIcon, ScreenShell, STATE_LABEL } from '../ui';
 import type { Nav } from '../App';
 
 /** Eén korte regel onder een project, met de vaste woorden Kan nu · Bezig · Wacht · Klaar. */
@@ -29,7 +29,7 @@ export function Row({ id, nav }: { id: string; nav: Nav }) {
   const p = data.projects[id];
   return (
     <button className="row tappable" onClick={() => nav.openProject(id)}>
-      <StateNode state={d.state[id]} />
+      <ProjectIcon p={p} size={32} state={d.state[id]} />
       <span className="row-main">
         <span className="row-title" style={{ color: d.state[id] === 'klaar' ? 'var(--text-2)' : undefined }}>{p.title}</span>
         <span className="row-sub">{subFor(id, data, d)}</span>
