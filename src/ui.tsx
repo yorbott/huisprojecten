@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type TouchEvent } from 'react';
 import type { ProjectState } from './types';
 
 const paths: Record<string, ReactNode> = {
@@ -196,43 +196,64 @@ export function formatDate(ts: number) {
   return new Date(ts).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', year: new Date(ts).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 }
 
+/** Dezelfde curve als in de CSS (--title-curve), voor browsers zonder scroll-animaties. */
+const CURVE = [0.2, 0.6, 0.35, 1] as const;
+function bezier(t: number) {
+  const [x1, y1, x2, y2] = CURVE;
+  const f = (a: number, b: number, u: number) => 3 * a * u * (1 - u) ** 2 + 3 * b * u * u * (1 - u) + u ** 3;
+  let lo = 0, hi = 1, u = t;
+  for (let i = 0; i < 20; i++) { u = (lo + hi) / 2; if (f(x1, x2, u) < t) lo = u; else hi = u; }
+  return f(y1, y2, u);
+}
+const TITLE_TRAVEL = 45.5; // pixels scrollen van grote naar kleine titel
+const SCROLL_TIMELINE = typeof CSS !== 'undefined' && CSS.supports?.('animation-timeline: scroll()');
+
 /**
- * Hoofdscherm met grote titel die, net als in iOS, tijdens het scrollen
- * vloeiend krimpt en naar het midden van de navigatiebalk schuift.
+ * Hoofdscherm met grote titel zoals in iOS. De titel staat in de scrollende pagina,
+ * dus hij beweegt exact mee met je vinger. Krimpen en naar het midden schuiven is
+ * direct gekoppeld aan de scrollpositie (CSS scroll-animatie), zonder vertraging.
  */
 export function ScreenShell({ title, subtitle, left, right, children }: { title: string; subtitle?: string; left?: ReactNode; right?: ReactNode; children: ReactNode }) {
-  const [y, setY] = useState(0);
-  const titleRef = useRef<HTMLSpanElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ title: 0, box: 390 });
-  useEffect(() => {
-    const measure = () => setSize({ title: titleRef.current?.offsetWidth ?? 0, box: shellRef.current?.offsetWidth ?? 390 });
+  const titleRef = useRef<HTMLSpanElement>(null);
+  const bgRef = useRef<HTMLDivElement>(null);
+  const subRef = useRef<HTMLParagraphElement>(null);
+
+  useLayoutEffect(() => {
+    const el = shellRef.current;
+    const t = titleRef.current;
+    if (!el || !t) return;
+    let tx = 0;
+    const measure = () => {
+      tx = (el.clientWidth - t.offsetWidth * 0.5) / 2 - 20;
+      el.style.setProperty('--title-tx', `${tx}px`);
+    };
+    const onScroll = () => {
+      const y = el.scrollTop;
+      // omlaag trekken: titel wordt net iets groter, zoals in iOS
+      t.style.scale = y < 0 ? String(1 + Math.min(0.08, -y / 700)) : '';
+      if (SCROLL_TIMELINE) return;
+      const p = bezier(Math.min(1, Math.max(0, y / TITLE_TRAVEL)));
+      t.style.transform = `translateX(${tx * p}px) scale(${1 - 0.5 * p})`;
+      if (bgRef.current) bgRef.current.style.opacity = String(Math.min(1, Math.max(0, (y - 30) / 16)));
+      if (subRef.current) subRef.current.style.opacity = String(1 - Math.min(1, Math.max(0, y / 30)));
+    };
     measure();
+    onScroll();
+    el.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
+    return () => { el.removeEventListener('scroll', onScroll); window.removeEventListener('resize', measure); };
   }, [title]);
 
-  const D = 44; // afstand tussen het midden van de grote titel en de balk
-  const p = Math.min(1, Math.max(0, y / D));
-  const pull = y < 0 ? Math.min(0.1, -y / 600) : 0; // licht vergroten bij omlaag trekken
-  const scale = 1 - 0.5 * p + pull;
-  const tx = ((size.box - size.title * 0.5) / 2 - 20) * p;
-  const ty = y < 0 ? -y : -Math.min(y, D);
-  const barOpacity = Math.min(1, Math.max(0, (y - 30) / 14));
-
   return (
-    <>
-      <div ref={shellRef} className="screen fade-in" onScroll={(e) => setY((e.currentTarget as HTMLDivElement).scrollTop)}>
-        <div className="title-space" aria-hidden="true" />
-        <h1 className="sr-only">{title}</h1>
-        {subtitle && <p className="subtitle" style={{ opacity: 1 - p }}>{subtitle}</p>}
-        {children}
+    <div ref={shellRef} className="screen shell fade-in">
+      <div className="shell-bar">
+        <div ref={bgRef} className="shell-bar-bg" />
+        <div className="shell-bar-row">{left ?? <span />}{right ?? <span />}</div>
       </div>
-      <div className="nav-overlay">
-        <div className="nav-overlay-bg" style={{ opacity: barOpacity }} />
-        <div className="nav-overlay-row">{left ?? <span />}{right ?? <span />}</div>
-        <span ref={titleRef} className="morph-title" aria-hidden="true" style={{ transform: `translate(${tx}px, ${ty}px) scale(${scale})` }}>{title}</span>
-      </div>
-    </>
+      <h1 className="shell-title"><span ref={titleRef}>{title}</span></h1>
+      {subtitle && <p ref={subRef} className="subtitle shell-sub">{subtitle}</p>}
+      {children}
+    </div>
   );
 }
