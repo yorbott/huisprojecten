@@ -1,0 +1,241 @@
+import { useRef, useState } from 'react';
+import { formatRange } from '../logic';
+import { addVariant, chooseVariant, getData, removeVariant, updateVariant, useData } from '../store';
+import type { Project, Variant } from '../types';
+import { Icon, parseEuro, Sheet, toast } from '../ui';
+import { roomColor } from '../projectIcon';
+
+export const letter = (i: number) => String.fromCharCode(65 + i);
+const isEmpty = (v: Variant) => !v.title.trim() && !v.photos.length && !v.pros.length && !v.cons.length && !v.notes.trim() && v.costMin == null && v.costMax == null;
+const costOf = (v: Variant) => (v.costMin != null || v.costMax != null ? { min: Math.min(v.costMin ?? v.costMax!, v.costMax ?? v.costMin!), max: Math.max(v.costMin ?? 0, v.costMax ?? 0) } : undefined);
+
+/** Verkleint een foto tot max. 1280 px, zodat hij licht genoeg is om lokaal te bewaren. */
+async function shrink(file: File): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const scale = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(img.naturalWidth * scale);
+    canvas.height = Math.round(img.naturalHeight * scale);
+    canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.78);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** Blok 'Ontwerp' op de projectpagina: varianten naast elkaar om te vergelijken. */
+export function VariantsSection({ p, compact }: { p: Project; /** klein houden als er nog niets is (tijdens of na de klus) */ compact?: boolean }) {
+  const [open, setOpen] = useState<string>();
+  const scroller = useRef<HTMLDivElement>(null);
+  // na het sluiten de variant waar je mee bezig was netjes in beeld schuiven
+  const closeSheet = () => {
+    const vid = open;
+    setOpen(undefined);
+    window.setTimeout(() => {
+      const el = scroller.current;
+      const card = el?.querySelector<HTMLElement>(`[data-variant="${vid}"]`) ?? el?.querySelector<HTMLElement>('.variant-card.chosen');
+      if (el && card) el.scrollTo({ left: card.offsetLeft - 20, behavior: 'smooth' });
+    }, 280);
+  };
+  const chosen = p.variants.find((v) => v.id === p.chosenVariantId);
+  const add = () => setOpen(addVariant(p.id));
+
+  return (
+    <div className="section">
+      <div className="section-head">
+        <span className="section-label">Ontwerp</span>
+        {p.variants.length > 1 && <span className="section-meta">{chosen ? `Gekozen: variant ${letter(p.variants.indexOf(chosen))}` : 'Vergelijk en kies je favoriet'}</span>}
+      </div>
+
+      {p.variants.length === 0 && compact ? (
+        <button className="card pad link-btn" style={{ fontSize: 15, textAlign: 'left', display: 'flex', alignItems: 'center', gap: 8 }} onClick={add}>
+          <Icon name="sparkle" size={17} />Ideeën of varianten toevoegen
+        </button>
+      ) : p.variants.length === 0 ? (
+        <div className="card pad design-empty">
+          <span className="design-empty-icon"><Icon name="sparkle" size={22} /></span>
+          <span className="row-main" style={{ gap: 3 }}>
+            <span style={{ fontSize: 16, fontWeight: 600 }}>Hoe wordt het?</span>
+            <span className="row-sub" style={{ fontSize: 14, lineHeight: 1.35 }}>Verzamel foto's en ideeën. Twijfel je? Maak meerdere varianten, vergelijk ze en kies je favoriet.</span>
+            <button className="btn primary" style={{ height: 40, fontSize: 15, marginTop: 8, width: 'auto', alignSelf: 'flex-start', padding: '0 16px' }} onClick={add}>
+              <Icon name="plus" size={16} stroke={2.6} />Eerste idee toevoegen
+            </button>
+          </span>
+        </div>
+      ) : (
+        <div className="variant-scroller" ref={scroller}>
+          {p.variants.map((v, i) => {
+            const cost = costOf(v);
+            const isChosen = v.id === p.chosenVariantId;
+            return (
+              <button key={v.id} data-variant={v.id} className={`card variant-card tappable${isChosen ? ' chosen' : ''}`} onClick={() => setOpen(v.id)}>
+                <span className={`variant-photo${v.photos[0] ? '' : ' empty'}`} style={{ background: v.photos[0] ? undefined : `color-mix(in srgb, ${roomColor(p.room)} 18%, var(--card))` }}>
+                  {v.photos[0] ? <img src={v.photos[0]} alt="" /> : <span className="variant-letter" style={{ color: roomColor(p.room) }}>{letter(i)}</span>}
+                  {isChosen && <span className="variant-chosen"><Icon name="check" size={12} stroke={3.4} />Gekozen</span>}
+                  {v.photos.length > 1 && <span className="variant-count">{v.photos.length} foto's</span>}
+                </span>
+                <span className="variant-body">
+                  <span className="row-sub">Variant {letter(i)}{cost ? ` · ${formatRange(cost)}` : ''}</span>
+                  <span className="variant-title" style={{ color: v.title ? undefined : 'var(--text-3)' }}>{v.title || 'Nog zonder naam'}</span>
+                  {v.pros.slice(0, 2).map((t, k) => <span key={`p${k}`} className="variant-point pro"><Icon name="thumbUp" size={13} stroke={2.2} />{t}</span>)}
+                  {v.cons.slice(0, 2).map((t, k) => <span key={`c${k}`} className="variant-point con"><Icon name="thumbDown" size={13} stroke={2.2} />{t}</span>)}
+                  {v.pros.length + v.cons.length > 4 && <span className="row-sub">en nog {v.pros.length + v.cons.length - Math.min(2, v.pros.length) - Math.min(2, v.cons.length)} punten</span>}
+                  {!v.pros.length && !v.cons.length && <span className="row-sub">Tik om uit te werken</span>}
+                </span>
+              </button>
+            );
+          })}
+          <button className="variant-add tappable" onClick={add}>
+            <span className="round"><Icon name="plus" size={20} stroke={2.4} /></span>
+            Variant {letter(p.variants.length)}
+            <span className="row-sub" style={{ fontWeight: 400 }}>Nog een idee</span>
+          </button>
+        </div>
+      )}
+
+      {open && <VariantSheet projectId={p.id} variantId={open} onClose={closeSheet} />}
+    </div>
+  );
+}
+
+function PointList({ items, kind, onChange }: { items: string[]; kind: 'pro' | 'con'; onChange: (items: string[]) => void }) {
+  const [text, setText] = useState('');
+  return (
+    <div className="list">
+      {items.map((t, i) => (
+        <div key={i} className="form-row" style={{ minHeight: 44 }}>
+          <span className={`variant-point ${kind}`} style={{ fontSize: 15 }}><Icon name={kind === 'pro' ? 'thumbUp' : 'thumbDown'} size={15} stroke={2.2} />{t}</span>
+          <button className="del-btn" aria-label={`${t} weghalen`} onClick={() => onChange(items.filter((_, k) => k !== i))}><Icon name="close" size={16} /></button>
+        </div>
+      ))}
+      <form className="inline-add" onSubmit={(e) => { e.preventDefault(); if (text.trim()) { onChange([...items, text.trim()]); setText(''); } }}>
+        <span style={{ color: kind === 'pro' ? 'var(--green)' : 'var(--red)', display: 'flex' }}><Icon name="plus" size={20} stroke={2.4} /></span>
+        <input className="text-input" style={{ fontSize: 16 }} placeholder={kind === 'pro' ? 'Voordeel toevoegen' : 'Nadeel toevoegen'} value={text} onChange={(e) => setText(e.target.value)} enterKeyHint="done"
+          onBlur={() => { if (text.trim()) { onChange([...items, text.trim()]); setText(''); } }} />
+      </form>
+    </div>
+  );
+}
+
+function VariantSheet({ projectId, variantId, onClose }: { projectId: string; variantId: string; onClose: () => void }) {
+  const [viewing, setViewing] = useState<number>();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const p = useData().projects[projectId];
+  const index = p?.variants.findIndex((v) => v.id === variantId) ?? -1;
+  const v = p?.variants[index];
+
+  const set = (patch: Partial<Variant>) => updateVariant(projectId, variantId, patch);
+  const finish = () => {
+    const cur = getData().projects[projectId]?.variants.find((x) => x.id === variantId);
+    if (cur && isEmpty(cur)) removeVariant(projectId, variantId);
+    onClose();
+  };
+
+  if (!p || !v) return null;
+  const isChosen = p.chosenVariantId === variantId;
+  const name = `Variant ${letter(index)}`;
+
+  const onFiles = async (files: FileList | null) => {
+    if (!files?.length) return;
+    const added: string[] = [];
+    for (const f of Array.from(files)) {
+      try { added.push(await shrink(f)); } catch { toast('Deze foto kon niet worden geladen'); }
+    }
+    const cur = getData().projects[projectId].variants.find((x) => x.id === variantId)!;
+    set({ photos: [...cur.photos, ...added] });
+  };
+
+  return (
+    <Sheet onClose={finish}>
+      {(close) => (
+        <>
+          <div className="sheet-header">
+            <span />
+            <span className="title">{name}</span>
+            <button style={{ textAlign: 'right', fontWeight: 600 }} onClick={close}>Gereed</button>
+          </div>
+          <div className="sheet-body">
+            <div className="field">
+              <label htmlFor="variant-titel">Naam</label>
+              <input id="variant-titel" className="text-input big" placeholder="Bijvoorbeeld: glazen wand, zwarte kraan" value={v.title} onChange={(e) => set({ title: e.target.value })} autoFocus={isEmpty(v)} enterKeyHint="done" />
+            </div>
+
+            <div className="section">
+              <div className="section-head"><span className="section-label">Foto's en inspiratie</span></div>
+              <div className="photo-row">
+                <button className="photo-add" onClick={() => fileRef.current?.click()}>
+                  <Icon name="camera" size={22} />
+                  <span>Foto toevoegen</span>
+                </button>
+                {v.photos.map((src, i) => (
+                  <button key={i} className="photo-thumb" onClick={() => setViewing(i)} aria-label={`Foto ${i + 1} bekijken`}><img src={src} alt="" /></button>
+                ))}
+                <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { onFiles(e.target.files); e.target.value = ''; }} />
+              </div>
+            </div>
+
+            <div className="section">
+              <div className="section-head"><span className="section-label">Wat is er goed aan?</span></div>
+              <PointList items={v.pros} kind="pro" onChange={(pros) => set({ pros })} />
+            </div>
+            <div className="section">
+              <div className="section-head"><span className="section-label">Wat is minder?</span></div>
+              <PointList items={v.cons} kind="con" onChange={(cons) => set({ cons })} />
+            </div>
+
+            <div className="section">
+              <div className="section-head"><span className="section-label">Kosten · optioneel</span></div>
+              <div className="list">
+                <div className="form-row">
+                  <span className="label">Geschat</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <input className="num-input" inputMode="numeric" placeholder="€ van" aria-label="Kosten vanaf" defaultValue={v.costMin ?? ''} onChange={(e) => set({ costMin: parseEuro(e.target.value) })} />
+                    <span className="row-sub">–</span>
+                    <input className="num-input" inputMode="numeric" placeholder="€ tot" aria-label="Kosten tot" defaultValue={v.costMax ?? ''} onChange={(e) => set({ costMax: parseEuro(e.target.value) })} />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="section">
+              <div className="section-head"><span className="section-label">Notities</span></div>
+              <div className="card pad">
+                <textarea className="notes" placeholder="Maten, merken, links…" value={v.notes} onChange={(e) => set({ notes: e.target.value })} />
+              </div>
+            </div>
+
+            {isChosen ? (
+              <div className="card pad chosen-box">
+                <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600 }}><Icon name="check" size={18} stroke={3} />Dit wordt het</span>
+                <button className="link-btn" style={{ fontSize: 15 }} onClick={() => chooseVariant(projectId, undefined)}>Keuze ongedaan maken</button>
+              </div>
+            ) : (
+              <button className="btn green" onClick={() => {
+                chooseVariant(projectId, variantId);
+                toast(costOf(v) ? `${name} gekozen. De schatting volgt deze variant.` : `${name} gekozen`);
+                close();
+              }}>
+                <Icon name="check" size={20} stroke={2.8} />Kies deze variant
+              </button>
+            )}
+            <button className="btn danger" onClick={() => { close(); window.setTimeout(() => { removeVariant(projectId, variantId); toast(`${name} verwijderd`); }, 260); }}>Verwijder variant</button>
+          </div>
+
+          {viewing != null && v.photos[viewing] && (
+            <div className="photo-viewer" onClick={() => setViewing(undefined)}>
+              <img src={v.photos[viewing]} alt="" />
+              <div className="photo-viewer-bar" onClick={(e) => e.stopPropagation()}>
+                <button onClick={() => { set({ photos: v.photos.filter((_, i) => i !== viewing) }); setViewing(undefined); }}>Verwijder</button>
+                <button style={{ fontWeight: 600 }} onClick={() => setViewing(undefined)}>Sluit</button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </Sheet>
+  );
+}
