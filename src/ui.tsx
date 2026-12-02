@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type TouchEvent } from 'react';
-import type { ProjectState } from './types';
+import type { Project, ProjectState } from './types';
+import { ICON_SVG } from './icons';
+import { iconOf, roomColor } from './projectIcon';
 
 const paths: Record<string, ReactNode> = {
   plus: <path d="M12 5v14M5 12h14" />,
@@ -20,6 +22,12 @@ const paths: Record<string, ReactNode> = {
   sparkle: <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />,
   list: <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />,
   trash: <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />,
+  pencil: <path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" />,
+  search: (<><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></>),
+  camera: (<><path d="M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><circle cx="12" cy="13" r="4" /></>),
+  thumbUp: <path d="M7 10v11M3 10h4v11H3zM7 10l4-8a3 3 0 0 1 3 3v4h5.5a2 2 0 0 1 2 2.3l-1.4 8A2 2 0 0 1 18.1 21H7" />,
+  thumbDown: <path d="M17 14V3M21 14h-4V3h4zM17 14l-4 8a3 3 0 0 1-3-3v-4H4.5a2 2 0 0 1-2-2.3l1.4-8A2 2 0 0 1 5.9 3H17" />,
+  star: <path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z" />,
 };
 
 export function Icon({ name, size = 20, stroke = 2 }: { name: keyof typeof paths | string; size?: number; stroke?: number }) {
@@ -75,12 +83,12 @@ export function useClosing(onDone: () => void, ms = 240) {
   return { leaving, close: () => setLeaving(true) };
 }
 
-export function Sheet({ children, onClose, white }: { children: (close: () => void) => ReactNode; onClose: () => void; white?: boolean }) {
+export function Sheet({ children, onClose, white, top }: { children: (close: () => void) => ReactNode; onClose: () => void; white?: boolean; /** boven een andere sheet */ top?: boolean }) {
   const { leaving, close } = useClosing(onClose);
   return (
     <>
-      <div className={`sheet-backdrop${leaving ? ' leaving' : ''}`} onClick={close} />
-      <div className={`sheet${white ? ' white' : ''}${leaving ? ' leaving' : ''}`} role="dialog" aria-modal="true">
+      <div className={`sheet-backdrop${top ? ' top' : ''}${leaving ? ' leaving' : ''}`} onClick={close} />
+      <div className={`sheet${white ? ' white' : ''}${top ? ' top' : ''}${leaving ? ' leaving' : ''}`} role="dialog" aria-modal="true">
         <div className="sheet-grabber"><span /></div>
         {children(close)}
       </div>
@@ -255,5 +263,58 @@ export function ScreenShell({ title, subtitle, left, right, children }: { title:
       {subtitle && <p ref={subRef} className="subtitle shell-sub">{subtitle}</p>}
       {children}
     </div>
+  );
+}
+
+/* ---------- Projecticonen ---------- */
+
+let allIcons: Record<string, string> | undefined;
+let allIconsPromise: Promise<Record<string, string>> | undefined;
+const iconListeners = new Set<() => void>();
+
+/** Laadt de volledige Lucide-set (los bestand, offline beschikbaar via de service worker). */
+export function loadAllIcons() {
+  allIconsPromise ??= fetch('./icons-all.json')
+    .then((r) => r.json() as Promise<Record<string, string>>)
+    .then((icons) => { allIcons = icons; iconListeners.forEach((l) => l()); return icons; })
+    .catch(() => { allIconsPromise = undefined; return {}; });
+  return allIconsPromise;
+}
+
+function useIconSvg(name: string): string | undefined {
+  const [, force] = useState(0);
+  const svg = ICON_SVG[name] ?? allIcons?.[name];
+  useEffect(() => {
+    if (svg) return;
+    const l = () => force((n) => n + 1);
+    iconListeners.add(l);
+    loadAllIcons();
+    return () => { iconListeners.delete(l); };
+  }, [svg]);
+  return svg;
+}
+
+export function Glyph({ name, size = 20, stroke = 2 }: { name: string; size?: number; stroke?: number }) {
+  const svg = useIconSvg(name);
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+      dangerouslySetInnerHTML={{ __html: svg ?? '' }} />
+  );
+}
+
+/** Gekleurd tegeltje met icoon, zoals in Instellingen. Optioneel met statusbolletje rechtsonder. */
+export function ProjectIcon({ p, size = 32, state }: { p: Pick<Project, 'icon' | 'title' | 'room'>; size?: number; state?: ProjectState }) {
+  const done = state === 'klaar';
+  return (
+    <span className="p-icon" style={{ width: size, height: size, borderRadius: size * 0.27, background: done ? 'var(--fill)' : roomColor(p.room), color: done ? 'var(--text-2)' : '#fff' }}>
+      <Glyph name={iconOf(p)} size={Math.round(size * 0.58)} stroke={size >= 44 ? 1.9 : 2.1} />
+      {state && state !== 'beschikbaar' && (
+        <span className={`p-badge ${state}`}>
+          {state === 'klaar' && <Icon name="check" size={9} stroke={4} />}
+          {state === 'op_slot' && <Icon name="lock" size={8} stroke={3} />}
+          {state === 'bezig' && <span className="p-badge-dot" />}
+        </span>
+      )}
+    </span>
   );
 }

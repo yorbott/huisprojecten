@@ -26,6 +26,7 @@ function p(
     quotes: [],
     steps: [],
     notes: '',
+    variants: [],
     createdAt: now,
     updatedAt: now,
     ...(status === 'klaar' ? { completedAt: now } : {}),
@@ -51,7 +52,12 @@ export function sampleData(): AppData {
         { id: 'st5', title: 'Betegelen en voegen', done: false },
       ],
     }),
-    p('s-douche', 'Inloopdouche plaatsen', 'Badkamer', 'open', 'L', 5, [600, 1300], [['s-tegels', 'hard']]),
+    p('s-douche', 'Inloopdouche plaatsen', 'Badkamer', 'open', 'L', 5, [600, 1300], [['s-tegels', 'hard']], {
+      variants: [
+        { id: 'v1', title: 'Glazen wand met zwarte kraan', photos: [], pros: ['Ruimtelijk en licht', 'Makkelijk schoon te houden'], cons: ['Glas laat kalkvlekken zien'], notes: 'Wand van 120 cm, regendouche erbij.', costMin: 900, costMax: 1300, createdAt: Date.now() },
+        { id: 'v2', title: 'Gemetselde muur met nis', photos: [], pros: ['Geen glas om te poetsen', 'Handige nis voor shampoo'], cons: ['Duurder', 'Voelt kleiner'], notes: '', costMin: 1400, costMax: 2000, createdAt: Date.now() },
+      ],
+    }),
     p('s-meubel', 'Badkamermeubel ophangen', 'Badkamer', 'open', 'S', 3, [80, 150], [['s-tegels', 'hard']]),
     p('s-zolder-iso', 'Zolder isoleren', 'Zolder', 'bezig', 'L', 5, [1200, 2000], [], {
       doer: 'zelf',
