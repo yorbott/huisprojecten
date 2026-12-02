@@ -3,6 +3,7 @@ import { App } from './App';
 import { loadData } from './store';
 import { startSync } from './sync';
 import './styles.css';
+import './samen.css';
 
 // Houd de zichtbare schermhoogte bij. Als het toetsenbord opent, krimpt de app mee
 // en schuift het actieve invoerveld in beeld, net boven het toetsenbord.

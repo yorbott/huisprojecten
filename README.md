@@ -10,7 +10,17 @@ De app is een PWA: hij draait in Safari, staat als een gewone app op je beginsch
 2. Tik op de deelknop (vierkant met pijl omhoog) en kies **Zet op beginscherm**.
 3. Open de app voortaan via het icoon *Huis*.
 
-Je gegevens staan op je telefoon. Maak via ⚙︎ › *Back-up exporteren* af en toe een back-up, totdat samen synchroniseren klaar is.
+Je gegevens staan op je telefoon. Wil je de app samen gebruiken, zie hieronder.
+
+## Samen gebruiken
+
+De projecten kunnen worden gedeeld via de privé-repository `huisprojecten-data`.
+
+1. Maak op GitHub een *fine-grained token* met alleen toegang tot `huisprojecten-data` en de rechten **Contents: Read and write**.
+2. Open in de app ⚙︎ › **Samen gebruiken** › **Zelf instellen** en vul je naam, `yorbott/huisprojecten-data` en het token in.
+3. Laat de ander de QR-code scannen die dan verschijnt. Staat de app bij haar op het beginscherm, kopieer dan de koppelcode en plak die in de app bij **Samen gebruiken** › **Ik heb een code**.
+
+De app werkt daarna vanzelf bij: na elke wijziging, bij het openen en elke 45 seconden. Wijzigingen worden per veld samengevoegd, dus als de een een stap afvinkt terwijl de ander een offerte toevoegt, blijven ze allebei bewaard. De gegevens staan in `data.json`, foto's van varianten in `photos/`.
 
 ## Wat zit erin (versie 0.1)
 
@@ -41,7 +51,7 @@ Elke push naar `main` wordt automatisch gebouwd en op GitHub Pages gezet (zie `.
 
 1. ✅ Basis: projecten, afhankelijkheden, Nu, Plan, Project, Nieuw project
 2. Ruimtes met foto's, Ideeën-inbox, voor/na-foto's
-3. Samen gebruiken via de privé-repo `huisprojecten-data`, koppelen met een QR-code
+3. ✅ Samen gebruiken via de privé-repo `huisprojecten-data`, koppelen met een QR-code
 4. Afwerking: zoeken, introductie, automatische fases (later)
 
 ## Iconen
@@ -52,3 +62,5 @@ Projecticonen komen uit [Lucide](https://lucide.dev) (ISC-licentie), via het pak
 - `public/icons-all.json`: alle 1500+ iconen, die de app pas laadt als je ze nodig hebt.
 
 Beide bestanden worden niet in git bewaard.
+
+De QR-code wordt gemaakt met de QR-generator van Kazuhiko Arase (MIT-licentie) uit het pakket `qrcode-terminal`.

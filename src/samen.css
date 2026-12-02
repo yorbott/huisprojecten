@@ -1,0 +1,12 @@
+/* Samen gebruiken en foto's uit de gedeelde opslag */
+.photo-loading { display: block; width: 100%; height: 100%; background: var(--fill); }
+
+/* ---------- Samen gebruiken ---------- */
+.sync-hero { width: 40px; height: 40px; border-radius: 11px; background: linear-gradient(160deg, #34c759, #0a8f3c); color: #fff; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.sync-hero.small { width: 30px; height: 30px; border-radius: 8px; }
+.sync-hero.big { width: 64px; height: 64px; border-radius: 17px; }
+.sync-status { display: flex; align-items: center; gap: 12px; }
+.sync-dot { width: 28px; height: 28px; border-radius: 14px; display: flex; align-items: center; justify-content: center; color: #fff; background: var(--green); flex-shrink: 0; }
+.sync-dot.bezig { background: var(--accent); animation: pulse 1s ease-in-out infinite alternate; }
+.sync-dot.fout { background: var(--red); }
+@keyframes pulse { from { opacity: 0.5; } to { opacity: 1; } }

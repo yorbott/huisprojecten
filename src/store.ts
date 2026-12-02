@@ -6,6 +6,7 @@ export const DEFAULT_ROOMS = ['Badkamer', 'Keuken', 'Woonkamer', 'Slaapkamer', '
 
 const DB_NAME = 'huisprojecten';
 const STORE = 'kv';
+const PHOTOS = 'photos';
 const KEY = 'data';
 
 export function emptyData(): AppData {
@@ -20,8 +21,12 @@ const listeners = new Set<() => void>();
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+    const req = indexedDB.open(DB_NAME, 2);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+      if (!db.objectStoreNames.contains(PHOTOS)) db.createObjectStore(PHOTOS);
+    };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
@@ -44,6 +49,29 @@ async function readStored(): Promise<AppData | undefined> {
     return raw ? (JSON.parse(raw) as AppData) : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/** Fotocache: gesynchroniseerde foto's (pad → data-URL), los van de projectgegevens. */
+export async function getPhoto(path: string): Promise<string | undefined> {
+  try {
+    const db = await openDb();
+    return await new Promise((resolve, reject) => {
+      const req = db.transaction(PHOTOS, 'readonly').objectStore(PHOTOS).get(path);
+      req.onsuccess = () => resolve(req.result as string | undefined);
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+export async function putPhoto(path: string, dataUrl: string) {
+  try {
+    const db = await openDb();
+    db.transaction(PHOTOS, 'readwrite').objectStore(PHOTOS).put(dataUrl, path);
+  } catch {
+    /* negeer */
   }
 }
 
@@ -92,7 +120,7 @@ function normalize(d: AppData): AppData {
   for (const [id, p] of Object.entries(d.projects ?? {})) {
     projects[id] = { ...p, deps: p.deps ?? [], quotes: p.quotes ?? [], steps: p.steps ?? [], notes: p.notes ?? '', variants: p.variants ?? [] };
   }
-  return { version: 1, projects, goalId: d.goalId, rooms: d.rooms ?? [], lastUnlock: d.lastUnlock, ideas: d.ideas ?? [] };
+  return { version: 1, projects, goalId: d.goalId, goalAt: d.goalAt, rooms: d.rooms ?? [], lastUnlock: d.lastUnlock, ideas: d.ideas ?? [], tombstones: d.tombstones ?? {} };
 }
 
 function emit() {
@@ -100,10 +128,37 @@ function emit() {
   listeners.forEach((l) => l());
 }
 
+const localListeners = new Set<() => void>();
+/** Luister naar wijzigingen die op deze telefoon zijn gemaakt (niet naar binnenkomende). */
+export function onLocalChange(l: () => void) {
+  localListeners.add(l);
+  return () => localListeners.delete(l);
+}
+
 function commit(next: AppData) {
   data = next;
   emit();
   scheduleSave();
+  localListeners.forEach((l) => l());
+}
+
+/** Gegevens van de andere telefoon overnemen, zonder dat dit weer een synchronisatie start. */
+export function applyRemote(next: AppData) {
+  data = { ...normalize(next), lastUnlock: data.lastUnlock };
+  emit();
+  scheduleSave();
+}
+
+/** Wie er op deze telefoon wijzigt (naam uit 'Samen gebruiken'). */
+let actor = '';
+export function setActor(name: string) {
+  actor = name;
+}
+
+function stamp(keys: string[], times: Record<string, number> | undefined, now: number) {
+  const t = { ...(times ?? {}) };
+  for (const k of keys) t[k] = now;
+  return t;
 }
 
 /* ---------- React hooks ---------- */
@@ -146,7 +201,8 @@ export type ProjectInput = Omit<Project, 'id' | 'createdAt' | 'updatedAt' | 'sta
 export function createProject(input: ProjectInput): string {
   const id = uid();
   const now = Date.now();
-  const p: Project = { quotes: [], steps: [], notes: '', variants: [], ...input, id, status: 'open', createdAt: now, updatedAt: now };
+  const base: Project = { quotes: [], steps: [], notes: '', variants: [], ...input, id, status: 'open', createdAt: now, updatedAt: now, ...(actor ? { updatedBy: actor } : {}) };
+  const p: Project = { ...base, fieldTimes: stamp(Object.keys(base), undefined, now) };
   commit({ ...data, projects: { ...data.projects, [id]: p }, rooms: addRoom(data.rooms, p.room) });
   return id;
 }
@@ -159,21 +215,25 @@ function addRoom(rooms: string[], room: string) {
 export function updateProject(id: string, patch: Partial<Project>) {
   const cur = data.projects[id];
   if (!cur) return;
-  const next = { ...cur, ...patch, updatedAt: Date.now() };
+  const now = Date.now();
+  const full = actor ? { ...patch, updatedBy: actor } : patch;
+  const next = { ...cur, ...full, updatedAt: now, fieldTimes: stamp(Object.keys(full), cur.fieldTimes, now) };
   commit({ ...data, projects: { ...data.projects, [id]: next }, rooms: addRoom(data.rooms, next.room) });
 }
 
 export function deleteProject(id: string) {
+  const now = Date.now();
   const projects: Record<string, Project> = {};
   for (const [k, p] of Object.entries(data.projects)) {
     if (k === id) continue;
-    projects[k] = p.deps.some((d) => d.id === id) ? { ...p, deps: p.deps.filter((d) => d.id !== id) } : p;
+    projects[k] = p.deps.some((d) => d.id === id) ? { ...p, deps: p.deps.filter((d) => d.id !== id), updatedAt: now, fieldTimes: stamp(['deps'], p.fieldTimes, now) } : p;
   }
-  commit({ ...data, projects, goalId: data.goalId === id ? undefined : data.goalId });
+  const goalGone = data.goalId === id;
+  commit({ ...data, projects, goalId: goalGone ? undefined : data.goalId, goalAt: goalGone ? now : data.goalAt, tombstones: { ...data.tombstones, [id]: now } });
 }
 
 export function setGoal(id: string | undefined) {
-  commit({ ...data, goalId: id });
+  commit({ ...data, goalId: id, goalAt: Date.now() });
 }
 
 export function startProject(id: string) {
@@ -190,7 +250,9 @@ export interface CompletionResult {
 export function completeProject(id: string): CompletionResult {
   const before = derive(data);
   const p = data.projects[id];
-  const next = { ...p, status: 'klaar' as const, completedAt: Date.now(), updatedAt: Date.now() };
+  const now = Date.now();
+  const extra = actor ? { completedBy: actor, updatedBy: actor } : {};
+  const next = { ...p, status: 'klaar' as const, completedAt: now, updatedAt: now, ...extra, fieldTimes: stamp(['status', 'completedAt', ...Object.keys(extra)], p.fieldTimes, now) };
   const projects = { ...data.projects, [id]: next };
   const unlocked = Object.values(projects)
     .filter((x) => before.state[x.id] === 'op_slot' && stateOf(x, projects) !== 'op_slot')
@@ -209,7 +271,7 @@ export function completeProject(id: string): CompletionResult {
 export function reopenProject(id: string) {
   const p = data.projects[id];
   if (!p) return;
-  updateProject(id, { status: p.startedAt || p.steps.some((s) => s.done) ? 'bezig' : 'open', completedAt: undefined });
+  updateProject(id, { status: p.startedAt || p.steps.some((s) => s.done) ? 'bezig' : 'open', completedAt: undefined, completedBy: undefined });
 }
 
 export function dismissUnlock() {
@@ -288,7 +350,20 @@ export function addIdea(text: string) {
 }
 
 export function removeIdea(id: string) {
-  commit({ ...data, ideas: data.ideas.filter((i) => i.id !== id) });
+  commit({ ...data, ideas: data.ideas.filter((i) => i.id !== id), tombstones: { ...data.tombstones, [id]: Date.now() } });
+}
+
+/** Vervangt lokale foto's door hun pad in de gedeelde opslag (zelfde foto, dus geen nieuwe wijziging). */
+export function replacePhotoRefs(map: Map<string, string>) {
+  if (!map.size) return;
+  const projects: Record<string, Project> = {};
+  let changed = false;
+  for (const [id, p] of Object.entries(data.projects)) {
+    if (!p.variants.some((v) => v.photos.some((ph) => map.has(ph)))) { projects[id] = p; continue; }
+    changed = true;
+    projects[id] = { ...p, variants: p.variants.map((v) => ({ ...v, photos: v.photos.map((ph) => map.get(ph) ?? ph) })) };
+  }
+  if (changed) applyRemote({ ...data, projects });
 }
 
 /* ---------- Weergave: afgeronde projecten verbergen ---------- */
@@ -310,7 +385,17 @@ export function setHideDone(value: boolean) {
 /* ---------- Back-up ---------- */
 
 export function replaceAll(next: AppData) {
-  commit(normalize(next));
+  const now = Date.now();
+  const n = normalize(next);
+  const tombstones = { ...data.tombstones, ...n.tombstones };
+  for (const id of Object.keys(data.projects)) if (!n.projects[id]) tombstones[id] = now;
+  for (const i of data.ideas) if (!n.ideas.some((x) => x.id === i.id)) tombstones[i.id] = now;
+  const projects: Record<string, Project> = {};
+  for (const [id, p] of Object.entries(n.projects)) {
+    delete tombstones[id];
+    projects[id] = { ...p, updatedAt: now, fieldTimes: stamp(Object.keys(p).filter((k) => k !== 'fieldTimes'), undefined, now) };
+  }
+  commit({ ...n, projects, tombstones, goalAt: now });
 }
 
 export function exportJson(): string {
