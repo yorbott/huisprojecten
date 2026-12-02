@@ -4,6 +4,7 @@ import { emptyData, exportJson, importJson, reopenProject, replaceAll, updatePro
 import { sampleData } from '../sample';
 import { EFFORT_HINT, formatDate, Icon, parseEuro, ProjectIcon, Sheet, toast } from '../ui';
 import type { Nav } from '../App';
+import { SyncSheet, useSyncLine } from './Sync';
 
 const ease = (t: number) => 1 - Math.pow(1 - t, 3);
 
@@ -142,6 +143,8 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
   const data = useData();
   const fileRef = useRef<HTMLInputElement>(null);
   const [confirmWipe, setConfirmWipe] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(false);
+  const syncLine = useSyncLine();
   const count = Object.keys(data.projects).length;
 
   const doExport = async () => {
@@ -174,7 +177,19 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
             <span className="title">Instellingen</span>
             <button style={{ textAlign: 'right', fontWeight: 600 }} onClick={close}>Gereed</button>
           </div>
+          {syncOpen && <SyncSheet onClose={() => setSyncOpen(false)} />}
           <div className="sheet-body">
+            <div className="section">
+              <div className="section-head"><span className="section-label">Samen</span></div>
+              <div className="list">
+                <button className="row tappable" onClick={() => setSyncOpen(true)}>
+                  <span className="sync-hero small"><Icon name="house" size={16} /></span>
+                  <span className="row-main"><span style={{ fontSize: 16 }}>Samen gebruiken</span><span className="row-sub">{syncLine}</span></span>
+                  <span className="chev"><Icon name="chevronRight" size={16} stroke={2.5} /></span>
+                </button>
+              </div>
+            </div>
+
             <div className="section">
               <div className="section-head"><span className="section-label">Back-up</span></div>
               <div className="list">
@@ -193,7 +208,7 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
                   toast(ok ? 'Back-up teruggezet' : 'Dit bestand kan ik niet lezen');
                   e.target.value = '';
                 }} />
-              <span className="row-sub" style={{ padding: '0 4px' }}>Alles staat nu alleen op deze telefoon. Samen synchroniseren komt in een volgende versie; maak tot die tijd af en toe een back-up.</span>
+              <span className="row-sub" style={{ padding: '0 4px' }}>Een back-up is een los bestand met al je projecten, handig om te bewaren of naar een nieuwe telefoon over te zetten.</span>
             </div>
 
             <div className="section">

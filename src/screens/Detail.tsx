@@ -209,7 +209,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
         {state === 'klaar' && (
           <div className="card status-card done">
             <div className="status-title" style={{ justifyContent: 'space-between' }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Icon name="check" size={16} stroke={3} />Klaar{p.completedAt ? ` op ${formatDate(p.completedAt)}` : ''}</span>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Icon name="check" size={16} stroke={3} />Klaar{p.completedAt ? ` op ${formatDate(p.completedAt)}` : ''}{p.completedBy ? ` · ${p.completedBy}` : ''}</span>
               <button className="link-btn" style={{ fontSize: 14, fontWeight: 600 }} onClick={() => { reopenProject(id); toast('Project staat weer open'); }}>Niet klaar</button>
             </div>
           </div>
