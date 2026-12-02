@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { EFFORT_POINTS, estimate, formatEuro, formatRange, levelFor, levelThreshold, pointsFor, type LevelInfo } from '../logic';
 import { emptyData, exportJson, importJson, reopenProject, replaceAll, updateProject, useData, useDerived, type CompletionResult } from '../store';
 import { sampleData } from '../sample';
-import { EFFORT_HINT, formatDate, Icon, parseEuro, Sheet, toast } from '../ui';
+import { EFFORT_HINT, formatDate, Icon, parseEuro, ProjectIcon, Sheet, toast } from '../ui';
 import type { Nav } from '../App';
 
 const ease = (t: number) => 1 - Math.pow(1 - t, 3);
@@ -118,7 +118,7 @@ export function CompletionSheet({ id, result, nav, onClose }: { id: string; resu
                   const onRoute = d.route.has(u);
                   return (
                     <button key={u} className="row tappable" onClick={() => { finish(close); window.setTimeout(() => nav.openProject(u), 260); }}>
-                      <span className={`node beschikbaar${onRoute ? ' route' : ''}`}><span className="dot" /></span>
+                      <ProjectIcon p={up} size={32} />
                       <span className="row-main">
                         <span className="row-title">{up.title}</span>
                         <span className="row-sub">{data.goalId === u ? 'Dit is je doel!' : onRoute ? 'Op weg naar je doel' : [up.effort ? `Moeite ${up.effort}` : '', formatRange(estimate(up))].filter(Boolean).join(' · ')}</span>
@@ -266,6 +266,7 @@ export function LevelSheet({ onClose }: { onClose: () => void }) {
                 <div className="list">
                   {recent.map((p) => (
                     <div className="form-row" key={p.id}>
+                      <ProjectIcon p={p} size={30} />
                       <span className="row-main">
                         <span style={{ fontSize: 15 }}>{p.title}</span>
                         {p.completedAt && <span className="row-sub">{formatDate(p.completedAt)}</span>}
