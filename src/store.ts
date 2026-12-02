@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { derive, pointsFor, stateOf, wouldCreateCycle } from './logic';
-import type { AppData, Dep, Idea, Project, Quote, Step } from './types';
+import type { AppData, Dep, Idea, Project, Quote, Step, Variant } from './types';
 
 export const DEFAULT_ROOMS = ['Badkamer', 'Keuken', 'Woonkamer', 'Slaapkamer', 'Zolder', 'Gang en trap', 'Tuin', 'Heel het huis'];
 
@@ -54,9 +54,17 @@ function scheduleSave() {
     const snapshot = data;
     try {
       const db = await openDb();
-      db.transaction(STORE, 'readwrite').objectStore(STORE).put(snapshot, KEY);
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE, 'readwrite');
+        tx.objectStore(STORE).put(snapshot, KEY);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      // gelukt: oude reservekopie opruimen (die zou met foto's te groot worden)
+      try { localStorage.removeItem(DB_NAME); } catch { /* niet beschikbaar */ }
+      return;
     } catch {
-      /* negeer */
+      /* val terug op localStorage */
     }
     try {
       localStorage.setItem(DB_NAME, JSON.stringify(snapshot));
@@ -82,7 +90,7 @@ export async function loadData() {
 function normalize(d: AppData): AppData {
   const projects: Record<string, Project> = {};
   for (const [id, p] of Object.entries(d.projects ?? {})) {
-    projects[id] = { ...p, deps: p.deps ?? [], quotes: p.quotes ?? [], steps: p.steps ?? [], notes: p.notes ?? '' };
+    projects[id] = { ...p, deps: p.deps ?? [], quotes: p.quotes ?? [], steps: p.steps ?? [], notes: p.notes ?? '', variants: p.variants ?? [] };
   }
   return { version: 1, projects, goalId: d.goalId, rooms: d.rooms ?? [], lastUnlock: d.lastUnlock, ideas: d.ideas ?? [] };
 }
@@ -132,13 +140,13 @@ export function uid() {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 }
 
-export type ProjectInput = Omit<Project, 'id' | 'createdAt' | 'updatedAt' | 'status' | 'quotes' | 'steps' | 'notes'> &
-  Partial<Pick<Project, 'quotes' | 'steps' | 'notes'>>;
+export type ProjectInput = Omit<Project, 'id' | 'createdAt' | 'updatedAt' | 'status' | 'quotes' | 'steps' | 'notes' | 'variants'> &
+  Partial<Pick<Project, 'quotes' | 'steps' | 'notes' | 'variants'>>;
 
 export function createProject(input: ProjectInput): string {
   const id = uid();
   const now = Date.now();
-  const p: Project = { quotes: [], steps: [], notes: '', ...input, id, status: 'open', createdAt: now, updatedAt: now };
+  const p: Project = { quotes: [], steps: [], notes: '', variants: [], ...input, id, status: 'open', createdAt: now, updatedAt: now };
   commit({ ...data, projects: { ...data.projects, [id]: p }, rooms: addRoom(data.rooms, p.room) });
   return id;
 }
@@ -242,6 +250,34 @@ export function addQuote(id: string, party: string, amount: number) {
 export function removeQuote(id: string, quoteId: string) {
   const p = data.projects[id];
   updateProject(id, { quotes: p.quotes.filter((q) => q.id !== quoteId) });
+}
+
+/* ---------- Varianten ---------- */
+
+export function addVariant(id: string): string {
+  const p = data.projects[id];
+  const v: Variant = { id: uid(), title: '', photos: [], pros: [], cons: [], notes: '', createdAt: Date.now() };
+  updateProject(id, { variants: [...p.variants, v] });
+  return v.id;
+}
+
+export function updateVariant(id: string, variantId: string, patch: Partial<Variant>) {
+  const p = data.projects[id];
+  if (!p) return;
+  updateProject(id, { variants: p.variants.map((v) => (v.id === variantId ? { ...v, ...patch } : v)) });
+}
+
+export function removeVariant(id: string, variantId: string) {
+  const p = data.projects[id];
+  if (!p) return;
+  updateProject(id, {
+    variants: p.variants.filter((v) => v.id !== variantId),
+    chosenVariantId: p.chosenVariantId === variantId ? undefined : p.chosenVariantId,
+  });
+}
+
+export function chooseVariant(id: string, variantId: string | undefined) {
+  updateProject(id, { chosenVariantId: variantId });
 }
 
 /* ---------- Ideeën ---------- */
