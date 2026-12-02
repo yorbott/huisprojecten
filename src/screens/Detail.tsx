@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState, type TouchEvent } from 'react';
-import { estimate, formatEuro, formatRange, pointsFor } from '../logic';
+import { Fragment, useEffect, useRef, useState, type TouchEvent } from 'react';
+import { chosenVariant, estimate, formatEuro, formatRange, pointsFor } from '../logic';
 import {
   addQuote, addStep, deleteProject, removeQuote, removeStep, reopenProject, setGoal, startProject, toggleStep, updateProject, useData, useDerived,
 } from '../store';
-import { ActionSheet, formatDate, Icon, parseEuro, STATE_CHIP, STATE_LABEL, StateNode, SwipeRow, toast, useClosing } from '../ui';
+import { ActionSheet, formatDate, Icon, parseEuro, ProjectIcon, STATE_CHIP, STATE_LABEL, SwipeRow, toast, useClosing } from '../ui';
 import type { Nav } from '../App';
+import { letter, VariantsSection } from './Variants';
+import { IconPicker } from './IconPicker';
 
 export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: Nav; onBack: () => void; depth?: number }) {
   const data = useData();
@@ -18,6 +20,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
   const [qAmount, setQAmount] = useState('');
   const [notes, setNotes] = useState(p?.notes ?? '');
   const [notesOpen, setNotesOpen] = useState(false);
+  const [pickingIcon, setPickingIcon] = useState(false);
   const touch = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
@@ -32,6 +35,8 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
   const state = d.state[id];
   const traject = d.trajecten.find((t) => t.id === d.trajectOf[id]);
   const est = estimate(p);
+  const cv = chosenVariant(p);
+  const fromVariant = cv && (cv.costMin != null || cv.costMax != null) ? cv : undefined;
   const stepsDone = p.steps.filter((s) => s.done).length;
   const waitingOn = p.deps.filter((x) => data.projects[x.id]);
   const blockers = waitingOn.filter((x) => x.kind === 'hard' && data.projects[x.id].status !== 'klaar');
@@ -78,7 +83,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
 
   const depRow = (depId: string, sub: string, dashed?: boolean) => (
     <button key={depId} className="row tappable" onClick={() => nav.openProject(depId)}>
-      {dashed ? <span className="node" style={{ border: '2px dashed var(--text-3)' }} /> : <StateNode state={d.state[depId]} />}
+      <span style={{ opacity: dashed ? 0.6 : 1, display: 'flex' }}><ProjectIcon p={data.projects[depId]} size={30} state={d.state[depId]} /></span>
       <span className="row-main">
         <span style={{ fontSize: 15 }}>{data.projects[depId].title}</span>
         <span className="row-sub">{sub}</span>
@@ -87,51 +92,13 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
     </button>
   );
 
-  return (
-    <div className={`screen pushed${leaving ? ' leaving' : ''}`} style={{ zIndex: 20 + depth }} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
-      <div className="navbar">
-        <button className="nav-btn" onClick={close}><Icon name="chevronLeft" size={22} stroke={2.4} />Terug</button>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <button className="nav-btn" onClick={() => nav.openEdit(id)}>Wijzig</button>
-          <button className="icon-btn plain" aria-label="Meer opties" onClick={() => setMenu(true)}><Icon name="more" size={20} /></button>
-        </span>
-      </div>
-
-      <div className="stack">
-        <div className="stack" style={{ gap: 8 }}>
-          <h1 className="detail-title">{p.title}</h1>
-          <p className="row-sub" style={{ fontSize: 15, margin: 0 }}>
-            {[p.room, p.doer === 'zelf' ? 'Zelf doen' : p.doer === 'vakman' ? 'Vakman' : '', `+${pointsFor(p)} punten`].filter(Boolean).join(' · ')}
-          </p>
-          <div className="chips">
-            <span className={`chip ${STATE_CHIP[state]}`}>{STATE_LABEL[state]}</span>
-            {isGoal ? <span className="chip blue">Jouw doel</span> : d.route.has(id) ? <span className="chip blue">Op weg naar je doel</span> : null}
-            {traject && <span className="chip on-bg">{traject.name} · stap {d.depth[id]} van {traject.steps}</span>}
-          </div>
-        </div>
-
-        {state === 'beschikbaar' && <button className="btn primary" onClick={() => { startProject(id); toast('Project gestart'); }}>Project starten</button>}
-        {state === 'bezig' && <button className="btn green" onClick={() => nav.complete(id)}><Icon name="check" size={20} stroke={2.8} />Afronden</button>}
-        {state === 'op_slot' && (
-          <div className="card status-card wait">
-            <div className="status-title"><Icon name="lock" size={16} stroke={2.4} />Kan pas beginnen als dit klaar is</div>
-            <div>{blockers.map((x) => depRow(x.id, STATE_LABEL[d.state[x.id]]))}</div>
-          </div>
-        )}
-        {state === 'klaar' && (
-          <div className="card status-card done">
-            <div className="status-title" style={{ justifyContent: 'space-between' }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Icon name="check" size={16} stroke={3} />Klaar{p.completedAt ? ` op ${formatDate(p.completedAt)}` : ''}</span>
-              <button className="link-btn" style={{ fontSize: 14, fontWeight: 600 }} onClick={() => { reopenProject(id); toast('Project staat weer open'); }}>Niet klaar</button>
-            </div>
-          </div>
-        )}
-
+  const ontwerp = <VariantsSection p={p} compact={state === 'bezig' || state === 'klaar'} />;
+  const kosten = (
         <div className="section">
           <div className="section-head"><span className="section-label">Kosten</span></div>
           <div className="list">
             <div className="form-row">
-              <span className="label">Schatting</span>
+              <span className="label" style={{ display: 'flex', flexDirection: 'column' }}>Schatting{fromVariant && <span className="row-sub">volgens variant {letter(p.variants.indexOf(fromVariant))}</span>}</span>
               {est ? <span style={{ fontSize: 16, fontWeight: 600 }}>{formatRange(est)}</span> : <button className="link-btn" style={{ fontSize: 15 }} onClick={() => nav.openEdit(id)}>Toevoegen</button>}
             </div>
             {p.quotes.map((q) => (
@@ -179,7 +146,8 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
             </div>
           )}
         </div>
-
+  );
+  const stappen = (
         <div className="section">
           <div className="section-head">
             <span className="section-label">Stappen{p.steps.length ? ` · ${stepsDone} van ${p.steps.length}` : ''}</span>
@@ -198,7 +166,58 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
               <input className="text-input" style={{ fontSize: 16 }} placeholder="Stap toevoegen" value={newStep} onChange={(e) => setNewStep(e.target.value)} enterKeyHint="done" />
             </form>
           </div>
+          {p.steps.length === 0 && state !== 'klaar' && (
+            <span className="row-sub" style={{ padding: '0 4px', fontSize: 13 }}>Deel het werk op in stappen. Vink je de laatste af, dan is het project vanzelf klaar.</span>
+          )}
         </div>
+  );
+  // Wat je nodig hebt staat bovenaan: eerst bedenken, dan uitvoeren, dan terugkijken.
+  const sections = state === 'bezig' ? ['stappen', 'kosten', 'ontwerp'] : state === 'klaar' ? ['kosten', 'ontwerp', 'stappen'] : ['ontwerp', 'kosten', 'stappen'];
+
+  return (
+    <div className={`screen pushed${leaving ? ' leaving' : ''}`} style={{ zIndex: 20 + depth }} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+      <div className="navbar">
+        <button className="nav-btn" onClick={close}><Icon name="chevronLeft" size={22} stroke={2.4} />Terug</button>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button className="nav-btn" onClick={() => nav.openEdit(id)}>Wijzig</button>
+          <button className="icon-btn plain" aria-label="Meer opties" onClick={() => setMenu(true)}><Icon name="more" size={20} /></button>
+        </span>
+      </div>
+
+      <div className="stack">
+        <div className="stack" style={{ gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 6 }}>
+            <button className="icon-pick" onClick={() => setPickingIcon(true)} aria-label="Icoon wijzigen"><ProjectIcon p={p} size={56} /><span className="icon-pick-edit"><Icon name="pencil" size={10} stroke={2.8} /></span></button>
+            <h1 className="detail-title" style={{ margin: 0 }}>{p.title}</h1>
+          </div>
+          <p className="row-sub" style={{ fontSize: 15, margin: 0 }}>
+            {[p.room, p.doer === 'zelf' ? 'Zelf doen' : p.doer === 'vakman' ? 'Vakman' : '', `+${pointsFor(p)} punten`].filter(Boolean).join(' · ')}
+          </p>
+          <div className="chips">
+            <span className={`chip ${STATE_CHIP[state]}`}>{STATE_LABEL[state]}</span>
+            {isGoal ? <span className="chip blue">Jouw doel</span> : d.route.has(id) ? <span className="chip blue">Op weg naar je doel</span> : null}
+            {traject && <span className="chip on-bg">{traject.name} · stap {d.depth[id]} van {traject.steps}</span>}
+          </div>
+        </div>
+
+        {state === 'beschikbaar' && <button className="btn primary" onClick={() => { startProject(id); toast('Project gestart'); }}>Project starten</button>}
+        {state === 'bezig' && <button className="btn green" onClick={() => nav.complete(id)}><Icon name="check" size={20} stroke={2.8} />Afronden</button>}
+        {state === 'op_slot' && (
+          <div className="card status-card wait">
+            <div className="status-title"><Icon name="lock" size={16} stroke={2.4} />Kan pas beginnen als dit klaar is</div>
+            <div>{blockers.map((x) => depRow(x.id, STATE_LABEL[d.state[x.id]]))}</div>
+          </div>
+        )}
+        {state === 'klaar' && (
+          <div className="card status-card done">
+            <div className="status-title" style={{ justifyContent: 'space-between' }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Icon name="check" size={16} stroke={3} />Klaar{p.completedAt ? ` op ${formatDate(p.completedAt)}` : ''}</span>
+              <button className="link-btn" style={{ fontSize: 14, fontWeight: 600 }} onClick={() => { reopenProject(id); toast('Project staat weer open'); }}>Niet klaar</button>
+            </div>
+          </div>
+        )}
+
+        {sections.map((k) => <Fragment key={k}>{k === 'ontwerp' ? ontwerp : k === 'kosten' ? kosten : stappen}</Fragment>)}
 
         {(otherDeps.length > 0 || dependents.length > 0) && (
           <div className="section">
@@ -222,6 +241,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
         </div>
       </div>
 
+      {pickingIcon && <IconPicker value={p.icon} title={p.title} room={p.room} onPick={(icon) => updateProject(id, { icon })} onClose={() => setPickingIcon(false)} />}
       {menu && (
         <ActionSheet
           onClose={() => setMenu(false)}
