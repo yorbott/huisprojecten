@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import { derive, formatRange } from '../logic';
 import { canDependOn, createProject, DEFAULT_ROOMS, getData, updateProject, useData } from '../store';
 import type { Dep, Doer, Effort, Project } from '../types';
-import { EFFORT_HINT, Icon, IMPACT_HINT, parseEuro, Sheet } from '../ui';
+import { EFFORT_HINT, Icon, IMPACT_HINT, parseEuro, ProjectIcon, Sheet } from '../ui';
+import { IconPicker } from './IconPicker';
 
 export interface SheetPrefill {
   title?: string;
@@ -15,6 +16,8 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
   const data = useData();
   const existing = editId ? data.projects[editId] : undefined;
   const [title, setTitle] = useState(existing?.title ?? prefill?.title ?? '');
+  const [icon, setIcon] = useState<string | undefined>(existing?.icon);
+  const [pickingIcon, setPickingIcon] = useState(false);
   const [room, setRoom] = useState(existing?.room ?? prefill?.room ?? '');
   const [deps, setDeps] = useState<Dep[]>(existing?.deps ?? []);
   const [effort, setEffort] = useState<Effort | undefined>(existing?.effort);
@@ -63,6 +66,7 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
     if (!valid) return;
     const fields = {
       title: title.trim(),
+      icon,
       room,
       deps,
       effort,
@@ -85,15 +89,22 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
     <Sheet onClose={onClose}>
       {(close) => (
         <>
+          {pickingIcon && <IconPicker value={icon} title={title} room={room} onPick={setIcon} onClose={() => setPickingIcon(false)} />}
           <div className="sheet-header">
             <button style={{ textAlign: 'left' }} onClick={close}>Annuleer</button>
             <span className="title">{editId ? 'Bewerk project' : 'Nieuw project'}</span>
             <button style={{ textAlign: 'right', fontWeight: 600 }} disabled={!valid} onClick={() => save(close)}>{editId ? 'Bewaar' : 'Voeg toe'}</button>
           </div>
           <div className="sheet-body">
-            <div className="field">
-              <label htmlFor="titel">Wat wil je doen?</label>
-              <input id="titel" className="text-input big" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Bijvoorbeeld: badkamer betegelen" autoFocus={!editId} enterKeyHint="done" />
+            <div className="field title-field">
+              <button className="icon-pick" onClick={() => setPickingIcon(true)} aria-label="Kies een icoon">
+                <ProjectIcon p={{ icon, title, room }} size={48} />
+                <span className="icon-pick-edit"><Icon name="pencil" size={10} stroke={2.8} /></span>
+              </button>
+              <div className="row-main">
+                <label htmlFor="titel">Wat wil je doen?</label>
+                <input id="titel" className="text-input big" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Bijvoorbeeld: badkamer betegelen" autoFocus={!editId} enterKeyHint="done" />
+              </div>
             </div>
 
             <div className="section">
