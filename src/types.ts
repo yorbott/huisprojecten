@@ -21,9 +21,25 @@ export interface Quote {
   amount: number;
 }
 
+/** Eén uitwerking van een project, om ideeën te vergelijken voordat je kiest. */
+export interface Variant {
+  id: string;
+  title: string;
+  /** verkleinde foto's als data-URL */
+  photos: string[];
+  pros: string[];
+  cons: string[];
+  notes: string;
+  costMin?: number;
+  costMax?: number;
+  createdAt: number;
+}
+
 export interface Project {
   id: string;
   title: string;
+  /** Lucide-icoonnaam; leeg = automatisch op basis van titel en ruimte */
+  icon?: string;
   room: string;
   status: Status;
   deps: Dep[];
@@ -37,6 +53,8 @@ export interface Project {
   doer?: Doer;
   steps: Step[];
   notes: string;
+  variants: Variant[];
+  chosenVariantId?: string;
   createdAt: number;
   updatedAt: number;
   startedAt?: number;

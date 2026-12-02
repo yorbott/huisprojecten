@@ -48,9 +48,17 @@ export interface Range {
   max: number;
 }
 
+/** De gekozen variant, als die er is. */
+export function chosenVariant(p: Project) {
+  return p.chosenVariantId ? p.variants?.find((v) => v.id === p.chosenVariantId) : undefined;
+}
+
+/** Schatting van een project. Heeft de gekozen variant een eigen prijs, dan telt die. */
 export function estimate(p: Project): Range | undefined {
-  const a = p.costMin;
-  const b = p.costMax;
+  const v = chosenVariant(p);
+  const own = v && (v.costMin != null || v.costMax != null);
+  const a = own ? v.costMin : p.costMin;
+  const b = own ? v.costMax : p.costMax;
   if (a == null && b == null) return undefined;
   const min = a ?? b!;
   const max = b ?? a!;
