@@ -1,9 +1,22 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatRange } from '../logic';
 import { addVariant, chooseVariant, getData, removeVariant, updateVariant, useData } from '../store';
 import type { Project, Variant } from '../types';
 import { Icon, parseEuro, Sheet, toast } from '../ui';
 import { roomColor } from '../projectIcon';
+import { cachedPhoto, loadPhoto } from '../sync';
+
+/** Foto uit een variant: lokaal, uit de cache of (bij samen gebruiken) van GitHub. */
+function Photo({ src }: { src: string }) {
+  const [loaded, setLoaded] = useState<string>();
+  const url = cachedPhoto(src) ?? loaded;
+  useEffect(() => {
+    let alive = true;
+    if (!cachedPhoto(src)) loadPhoto(src).then((u) => { if (alive) setLoaded(u); });
+    return () => { alive = false; };
+  }, [src]);
+  return url ? <img src={url} alt="" /> : <span className="photo-loading" />;
+}
 
 export const letter = (i: number) => String.fromCharCode(65 + i);
 const isEmpty = (v: Variant) => !v.title.trim() && !v.photos.length && !v.pros.length && !v.cons.length && !v.notes.trim() && v.costMin == null && v.costMax == null;
@@ -74,7 +87,7 @@ export function VariantsSection({ p, compact }: { p: Project; /** klein houden a
             return (
               <button key={v.id} data-variant={v.id} className={`card variant-card tappable${isChosen ? ' chosen' : ''}`} onClick={() => setOpen(v.id)}>
                 <span className={`variant-photo${v.photos[0] ? '' : ' empty'}`} style={{ background: v.photos[0] ? undefined : `color-mix(in srgb, ${roomColor(p.room)} 18%, var(--card))` }}>
-                  {v.photos[0] ? <img src={v.photos[0]} alt="" /> : <span className="variant-letter" style={{ color: roomColor(p.room) }}>{letter(i)}</span>}
+                  {v.photos[0] ? <Photo src={v.photos[0]} /> : <span className="variant-letter" style={{ color: roomColor(p.room) }}>{letter(i)}</span>}
                   {isChosen && <span className="variant-chosen"><Icon name="check" size={12} stroke={3.4} />Gekozen</span>}
                   {v.photos.length > 1 && <span className="variant-count">{v.photos.length} foto's</span>}
                 </span>
@@ -172,7 +185,7 @@ function VariantSheet({ projectId, variantId, onClose }: { projectId: string; va
                   <span>Foto toevoegen</span>
                 </button>
                 {v.photos.map((src, i) => (
-                  <button key={i} className="photo-thumb" onClick={() => setViewing(i)} aria-label={`Foto ${i + 1} bekijken`}><img src={src} alt="" /></button>
+                  <button key={i} className="photo-thumb" onClick={() => setViewing(i)} aria-label={`Foto ${i + 1} bekijken`}><Photo src={src} /></button>
                 ))}
                 <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { onFiles(e.target.files); e.target.value = ''; }} />
               </div>
@@ -227,7 +240,7 @@ function VariantSheet({ projectId, variantId, onClose }: { projectId: string; va
 
           {viewing != null && v.photos[viewing] && (
             <div className="photo-viewer" onClick={() => setViewing(undefined)}>
-              <img src={v.photos[viewing]} alt="" />
+              <Photo src={v.photos[viewing]} />
               <div className="photo-viewer-bar" onClick={(e) => e.stopPropagation()}>
                 <button onClick={() => { set({ photos: v.photos.filter((_, i) => i !== viewing) }); setViewing(undefined); }}>Verwijder</button>
                 <button style={{ fontWeight: 600 }} onClick={() => setViewing(undefined)}>Sluit</button>

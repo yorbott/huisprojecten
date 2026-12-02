@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { loadData } from './store';
+import { startSync } from './sync';
 import './styles.css';
 
 // Houd de zichtbare schermhoogte bij. Als het toetsenbord opent, krimpt de app mee
@@ -29,7 +30,7 @@ vv?.addEventListener('scroll', syncViewport);
 window.addEventListener('resize', syncViewport);
 
 createRoot(document.getElementById('root')!).render(<App />);
-loadData();
+loadData().then(startSync);
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   window.addEventListener('load', () => {

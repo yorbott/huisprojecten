@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { completeProject, removeIdea, useLoaded, type CompletionResult } from './store';
 import { Icon, ToastHost } from './ui';
 import { NuScreen } from './screens/Nu';
@@ -7,6 +7,7 @@ import { IdeeenScreen } from './screens/Ideeen';
 import { DetailScreen } from './screens/Detail';
 import { ProjectSheet, type SheetPrefill } from './screens/ProjectSheet';
 import { CompletionSheet, LevelSheet, SettingsSheet } from './screens/Sheets';
+import { PairSheet } from './screens/Sync';
 
 type Tab = 'nu' | 'plan' | 'ruimtes' | 'ideeen';
 
@@ -24,7 +25,8 @@ type SheetState =
   | { kind: 'edit'; id: string }
   | { kind: 'done'; id: string; result: CompletionResult }
   | { kind: 'settings' }
-  | { kind: 'level' };
+  | { kind: 'level' }
+  | { kind: 'pair'; code: string };
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'nu', label: 'Nu', icon: 'bolt' },
@@ -47,6 +49,14 @@ export function App() {
     openSettings: () => setSheet({ kind: 'settings' }),
     openLevel: () => setSheet({ kind: 'level' }),
   };
+
+  // koppellink geopend (QR-code gescand)? Dan meteen het koppelscherm tonen.
+  useEffect(() => {
+    if (!loaded || !location.hash.startsWith('#koppel=')) return;
+    const code = location.hash;
+    history.replaceState(null, '', location.pathname + location.search);
+    setSheet({ kind: 'pair', code });
+  }, [loaded]);
 
   if (!loaded) return <div className="app" />;
 
@@ -79,6 +89,7 @@ export function App() {
       {sheet?.kind === 'done' && <CompletionSheet id={sheet.id} result={sheet.result} nav={nav} onClose={() => setSheet(undefined)} />}
       {sheet?.kind === 'settings' && <SettingsSheet onClose={() => setSheet(undefined)} />}
       {sheet?.kind === 'level' && <LevelSheet onClose={() => setSheet(undefined)} />}
+      {sheet?.kind === 'pair' && <PairSheet code={sheet.code} onClose={() => setSheet(undefined)} />}
 
       <ToastHost />
     </div>
