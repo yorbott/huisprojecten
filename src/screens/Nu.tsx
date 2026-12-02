@@ -3,7 +3,7 @@ import { bestScore, estimate, formatRange, type Derived } from '../logic';
 import { dismissUnlock, replaceAll, useData, useDerived } from '../store';
 import { sampleData } from '../sample';
 import type { Project } from '../types';
-import { Icon, ScreenShell } from '../ui';
+import { Icon, ProjectIcon, ScreenShell } from '../ui';
 import type { Nav } from '../App';
 
 /** Eén rustige kaart: titel, één regel uitleg, hooguit één label. */
@@ -14,6 +14,7 @@ export function ProjectCard({ p, d, nav, nextOnRoute }: { p: Project; d: Derived
   return (
     <button className="card project-card tappable" onClick={() => nav.openProject(p.id)}>
       <div className="title-row">
+        <ProjectIcon p={p} size={40} />
         <span className="row-main">
           <span className="title">{p.title}</span>
           {sub && <span className="row-sub" style={{ fontSize: 13 }}>{sub}</span>}
@@ -98,6 +99,7 @@ export function NuScreen({ nav }: { nav: Nav }) {
                   return (
                     <button key={p.id} className="card project-card tappable" onClick={() => nav.openProject(p.id)}>
                       <div className="title-row">
+                        <ProjectIcon p={p} size={40} />
                         <span className="row-main">
                           <span className="title">{p.title}</span>
                           <span className="row-sub" style={{ fontSize: 13 }}>
