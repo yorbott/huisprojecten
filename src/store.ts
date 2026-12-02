@@ -291,6 +291,22 @@ export function removeIdea(id: string) {
   commit({ ...data, ideas: data.ideas.filter((i) => i.id !== id) });
 }
 
+/* ---------- Weergave: afgeronde projecten verbergen ---------- */
+
+const HIDE_KEY = 'huisprojecten-verberg-klaar';
+let hideDone = (() => { try { return localStorage.getItem(HIDE_KEY) !== '0'; } catch { return true; } })();
+const hideListeners = new Set<() => void>();
+
+export function useHideDone() {
+  return useSyncExternalStore((l) => { hideListeners.add(l); return () => hideListeners.delete(l); }, () => hideDone);
+}
+
+export function setHideDone(value: boolean) {
+  hideDone = value;
+  try { localStorage.setItem(HIDE_KEY, value ? '1' : '0'); } catch { /* niet beschikbaar */ }
+  hideListeners.forEach((l) => l());
+}
+
 /* ---------- Back-up ---------- */
 
 export function replaceAll(next: AppData) {

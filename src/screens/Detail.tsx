@@ -6,7 +6,6 @@ import {
 import { ActionSheet, formatDate, Icon, parseEuro, ProjectIcon, STATE_CHIP, STATE_LABEL, SwipeRow, toast, useClosing } from '../ui';
 import type { Nav } from '../App';
 import { letter, VariantsSection } from './Variants';
-import { IconPicker } from './IconPicker';
 
 export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: Nav; onBack: () => void; depth?: number }) {
   const data = useData();
@@ -20,7 +19,6 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
   const [qAmount, setQAmount] = useState('');
   const [notes, setNotes] = useState(p?.notes ?? '');
   const [notesOpen, setNotesOpen] = useState(false);
-  const [pickingIcon, setPickingIcon] = useState(false);
   const touch = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
@@ -187,7 +185,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
       <div className="stack">
         <div className="stack" style={{ gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 6 }}>
-            <button className="icon-pick" onClick={() => setPickingIcon(true)} aria-label="Icoon wijzigen"><ProjectIcon p={p} size={56} /><span className="icon-pick-edit"><Icon name="pencil" size={10} stroke={2.8} /></span></button>
+            <ProjectIcon p={p} size={56} />
             <h1 className="detail-title" style={{ margin: 0 }}>{p.title}</h1>
           </div>
           <p className="row-sub" style={{ fontSize: 15, margin: 0 }}>
@@ -241,7 +239,6 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
         </div>
       </div>
 
-      {pickingIcon && <IconPicker value={p.icon} title={p.title} room={p.room} onPick={(icon) => updateProject(id, { icon })} onClose={() => setPickingIcon(false)} />}
       {menu && (
         <ActionSheet
           onClose={() => setMenu(false)}
