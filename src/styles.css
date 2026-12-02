@@ -19,6 +19,8 @@
   --red: #d93025;
   --purple: #8e44ad;
   --tabbar: rgba(249, 249, 249, 0.92);
+  --bar: rgba(242, 242, 247, 0.78);
+  --bar-line: rgba(0, 0, 0, 0.18);
   --sheet-dim: rgba(0, 0, 0, 0.35);
   --shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
   --safe-top: env(safe-area-inset-top, 0px);
@@ -46,6 +48,8 @@
     --orange-soft: #3a2410;
     --orange-text: #ffc58a;
     --tabbar: rgba(22, 22, 24, 0.92);
+    --bar: rgba(0, 0, 0, 0.72);
+    --bar-line: rgba(255, 255, 255, 0.15);
     --sheet-dim: rgba(0, 0, 0, 0.6);
   }
 }
@@ -73,7 +77,7 @@ button { font-family: inherit; color: inherit; }
 /* ---------- Schermen ---------- */
 .screen {
   position: absolute; inset: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
-  padding: calc(var(--safe-top) + 8px) 20px calc(var(--safe-bottom) + 110px);
+  padding: var(--safe-top) 20px calc(var(--safe-bottom) + 110px);
   background: var(--bg);
 }
 .screen.pushed { z-index: 20; animation: push-in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1); box-shadow: -8px 0 24px rgba(0,0,0,0.12); padding-bottom: calc(var(--safe-bottom) + 40px); }
@@ -328,17 +332,35 @@ textarea.notes { width: 100%; min-height: 90px; border: 0; outline: 0; resize: n
 .swipe:last-child .idea-row { border-bottom: 0; }
 .idea-make { font-size: 13px; font-weight: 600; color: var(--accent); flex-shrink: 0; }
 
-/* ---------- Grote titel die meekrimpt (zoals iOS) ---------- */
-.title-space { height: 89px; }
-.nav-overlay { position: absolute; left: 0; right: 0; top: 0; z-index: 5; height: calc(var(--safe-top) + 60px); pointer-events: none; }
-.nav-overlay-bg { position: absolute; inset: 0; background: var(--tabbar); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); border-bottom: 0.5px solid var(--sep); }
-.nav-overlay-row { position: absolute; left: 20px; right: 20px; top: calc(var(--safe-top) + 8px); height: 44px; display: flex; align-items: center; justify-content: space-between; }
-.nav-overlay-row > * { pointer-events: auto; }
-.morph-title {
-  position: absolute; left: 20px; top: calc(var(--safe-top) + 54px);
-  font-size: 34px; line-height: 41px; font-weight: 700; letter-spacing: -0.5px; white-space: nowrap;
-  transform-origin: left center; will-change: transform;
+/* ---------- Grote titel die meekrimpt (zoals iOS) ----------
+   De balk is 44pt hoog onder de statusbalk, net als een echte iOS-navigatiebalk.
+   De titel scrollt mee met de pagina en blijft (sticky) precies in het midden van de balk hangen. */
+.screen.shell { padding-top: 0; --title-curve: cubic-bezier(0.2, 0.6, 0.35, 1); }
+.shell-bar { position: sticky; top: 0; z-index: 4; height: calc(var(--safe-top) + 44px); margin: 0 -20px; }
+.shell-bar-bg {
+  position: absolute; inset: 0; opacity: 0;
+  background: var(--bar); -webkit-backdrop-filter: saturate(180%) blur(24px); backdrop-filter: saturate(180%) blur(24px);
+  box-shadow: 0 0.5px 0 var(--bar-line);
 }
+.shell-bar-row { position: absolute; left: 16px; right: 16px; bottom: 0; height: 44px; display: flex; align-items: center; justify-content: space-between; }
+.shell-bar-row .icon-btn { width: 34px; height: 34px; }
+.shell-title {
+  position: sticky; top: calc(var(--safe-top) + 1.5px); z-index: 5;
+  width: max-content; max-width: calc(100vw - 40px); height: 41px; margin: 3px 0 0;
+  pointer-events: none; transform-origin: left center; will-change: transform;
+}
+.shell-title span {
+  display: block; font-size: 34px; line-height: 41px; font-weight: 700; letter-spacing: 0.37px;
+  white-space: nowrap; transform-origin: left center;
+}
+@supports (animation-timeline: scroll()) {
+  .shell-title { animation: title-shrink both var(--title-curve); animation-timeline: scroll(nearest block); animation-range: 0px 45.5px; }
+  .shell-bar-bg { animation: bar-in both linear; animation-timeline: scroll(nearest block); animation-range: 30px 46px; }
+  .shell-sub { animation: sub-out both linear; animation-timeline: scroll(nearest block); animation-range: 0px 30px; }
+}
+@keyframes title-shrink { from { transform: translateX(0) scale(1); } to { transform: translateX(var(--title-tx, 0px)) scale(0.5); } }
+@keyframes bar-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes sub-out { from { opacity: 1; } to { opacity: 0; } }
 
 /* ---------- Matrix: naam bij aantikken ---------- */
 .mdot.picked { transform: translate(-11px, -11px) scale(1.25); box-shadow: 0 0 0 3px var(--card), 0 0 0 5px var(--accent); z-index: 2; }
