@@ -59,6 +59,11 @@ export interface Project {
   updatedAt: number;
   startedAt?: number;
   completedAt?: number;
+  /** wanneer elk veld voor het laatst is gewijzigd; nodig om samen te voegen */
+  fieldTimes?: Record<string, number>;
+  /** naam van wie het laatst iets aanpaste of het afrondde (bij samen gebruiken) */
+  updatedBy?: string;
+  completedBy?: string;
 }
 
 export interface UnlockNotice {
@@ -80,6 +85,10 @@ export interface AppData {
   rooms: string[];
   lastUnlock?: UnlockNotice;
   ideas: Idea[];
+  /** verwijderde projecten en ideeën (id → tijdstip), zodat ze niet terugkomen na samenvoegen */
+  tombstones?: Record<string, number>;
+  /** wanneer het doel voor het laatst is gewijzigd */
+  goalAt?: number;
 }
 
 export type ProjectState = 'klaar' | 'bezig' | 'beschikbaar' | 'op_slot';
