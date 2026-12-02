@@ -199,61 +199,117 @@ function Trajecten({ nav }: { nav: Nav }) {
 }
 
 const EFFORTS = ['S', 'M', 'L', 'XL'] as const;
-const QUADRANTS = [
-  { key: 'q1', name: 'Snelle winst', hint: 'veel impact, weinig moeite' },
-  { key: 'q2', name: 'Grote klappers', hint: 'veel impact, veel moeite' },
-  { key: 'q3', name: 'Opvullers', hint: 'weinig impact, weinig moeite' },
-  { key: 'q4', name: 'Later', hint: 'weinig impact, veel moeite' },
-];
+type Axis = 'moeite' | 'kosten';
 
-function quadrantOf(effort: string, impact: number) {
-  const right = effort === 'L' || effort === 'XL';
-  const top = impact >= 4;
-  return top ? (right ? 'q2' : 'q1') : right ? 'q4' : 'q3';
-}
+/** Namen van de vier vlakken; rechts betekent veel moeite of duur. */
+const QUADRANTS: Record<Axis, { key: string; name: string; hint: string }[]> = {
+  moeite: [
+    { key: 'q1', name: 'Snelle winst', hint: 'veel impact, weinig moeite' },
+    { key: 'q2', name: 'Grote klappers', hint: 'veel impact, veel moeite' },
+    { key: 'q3', name: 'Opvullers', hint: 'weinig impact, weinig moeite' },
+    { key: 'q4', name: 'Ondankbaar werk', hint: 'weinig impact, veel moeite' },
+  ],
+  kosten: [
+    { key: 'q1', name: 'Waar voor je geld', hint: 'veel impact, goedkoop' },
+    { key: 'q2', name: 'Investeringen', hint: 'veel impact, duur' },
+    { key: 'q3', name: 'Kleintjes', hint: 'weinig impact, goedkoop' },
+    { key: 'q4', name: 'Dure wensen', hint: 'weinig impact, duur' },
+  ],
+};
+
+const AXIS_KEY = 'huisprojecten-matrix-as';
+const readAxis = (): Axis => { try { return localStorage.getItem(AXIS_KEY) === 'kosten' ? 'kosten' : 'moeite'; } catch { return 'moeite'; } };
+
+/** Verticale plek op basis van impact: bovenste helft 4–5, onderste helft 1–3. */
+const impactY = (impact: number) => (impact >= 4 ? ((5 - impact + 0.5) / 2) * 50 : 50 + ((3 - impact + 0.5) / 3) * 50);
+
+const shortEuro = (n: number) => (n >= 10000 ? `€ ${Math.round(n / 1000)}k` : formatRange({ min: n, max: n }));
 
 function Matrix({ nav }: { nav: Nav }) {
   const data = useData();
   const d = useDerived();
   const [onlyOpen, setOnlyOpen] = useState(true);
   const [picked, setPicked] = useState<string>();
-  const items = Object.values(data.projects)
+  const [axis, setAxisState] = useState<Axis>(readAxis);
+  const setAxis = (a: Axis) => { setAxisState(a); setPicked(undefined); try { localStorage.setItem(AXIS_KEY, a); } catch { /* niet beschikbaar */ } };
+
+  const all = Object.values(data.projects)
     .filter((p) => p.status !== 'klaar' && (!onlyOpen || d.state[p.id] !== 'op_slot'))
     .sort((a, b) => (b.impact ?? 3) - (a.impact ?? 3) || EFFORTS.indexOf(a.effort ?? 'M') - EFFORTS.indexOf(b.effort ?? 'M') || a.title.localeCompare(b.title, 'nl'));
-  const num = new Map(items.map((p, i) => [p.id, i + 1]));
+  const cost = new Map(all.map((p) => { const r = estimate(p); return [p.id, r ? (r.min + r.max) / 2 : undefined]; }));
+  const items = axis === 'kosten' ? all.filter((p) => cost.get(p.id) != null) : all;
+  const noPrice = axis === 'kosten' ? all.filter((p) => cost.get(p.id) == null) : [];
+  const num = new Map(all.map((p, i) => [p.id, i + 1]));
 
-  // elk vakje (moeite × impact) krijgt een klein raster, zodat bolletjes nooit overlappen
-  const cells = new Map<string, string[]>();
-  for (const p of items) {
-    const key = `${p.effort ?? 'M'}-${p.impact ?? 3}`;
-    cells.set(key, [...(cells.get(key) ?? []), p.id]);
-  }
+  // kosten-as: naar verhouding (logaritmisch), met het middelste bedrag precies in het midden
+  const values = items.map((p) => cost.get(p.id)).filter((v): v is number => v != null).sort((x, y) => x - y);
+  const lo = values[0] ?? 0;
+  const hi = values[values.length - 1] ?? 0;
+  const median = values.length ? (values.length % 2 ? values[(values.length - 1) / 2] : (values[values.length / 2 - 1] + values[values.length / 2]) / 2) : 0;
+  // goedkoop links, duur rechts; nooit precies op de middellijn, zodat elk bolletje duidelijk in één vlak valt
+  const L = (n: number) => Math.log(Math.max(1, n));
+  const spread = hi > lo;
+  const isRight = (id: string) => {
+    const p = data.projects[id];
+    return axis === 'kosten' ? spread && cost.get(id)! >= median : p.effort === 'L' || p.effort === 'XL';
+  };
+  const costX = (v: number) => {
+    if (!spread) return 27;
+    if (v >= median) return hi > median ? 54 + 38 * ((L(v) - L(median)) / (L(hi) - L(median))) : 54;
+    return median > lo ? 8 + 38 * ((L(v) - L(lo)) / (L(median) - L(lo))) : 8;
+  };
+  const quadrantOf = (id: string) => {
+    const top = (data.projects[id].impact ?? 3) >= 4;
+    const right = isRight(id);
+    return top ? (right ? 'q2' : 'q1') : right ? 'q4' : 'q3';
+  };
+
   const placed: { id: string; x: number; y: number }[] = [];
-  for (const [key, ids] of cells) {
-    const [effort, impactS] = key.split('-');
-    const col = EFFORTS.indexOf(effort as (typeof EFFORTS)[number]);
-    ids.forEach((id, i) => {
-      const perRow = 3;
-      const cx = (col + 0.5) / 4 * 100 + ((i % perRow) - (Math.min(ids.length, perRow) - 1) / 2) * 7.5;
-      // bovenste helft: impact 4–5, onderste helft: impact 1–3
-      const impact = Number(impactS);
-      const baseY = impact >= 4 ? ((5 - impact + 0.5) / 2) * 50 : 50 + ((3 - impact + 0.5) / 3) * 50;
-      const cy = baseY + (Math.floor(i / perRow) - (Math.ceil(ids.length / perRow) - 1) / 2) * 9;
-      placed.push({ id, x: cx, y: cy });
-    });
+  if (axis === 'moeite') {
+    // elk vakje (moeite × impact) krijgt een klein raster, zodat bolletjes nooit overlappen
+    const cells = new Map<string, string[]>();
+    for (const p of items) {
+      const key = `${p.effort ?? 'M'}-${p.impact ?? 3}`;
+      cells.set(key, [...(cells.get(key) ?? []), p.id]);
+    }
+    for (const [key, ids] of cells) {
+      const [effort, impactS] = key.split('-');
+      const col = EFFORTS.indexOf(effort as (typeof EFFORTS)[number]);
+      ids.forEach((id, i) => {
+        const perRow = 3;
+        const cx = (col + 0.5) / 4 * 100 + ((i % perRow) - (Math.min(ids.length, perRow) - 1) / 2) * 7.5;
+        const cy = impactY(Number(impactS)) + (Math.floor(i / perRow) - (Math.ceil(ids.length / perRow) - 1) / 2) * 9;
+        placed.push({ id, x: cx, y: cy });
+      });
+    }
+  } else {
+    // bolletjes die te dicht op elkaar komen, schuiven een rijtje op
+    const taken: { x: number; y: number }[] = [];
+    for (const p of [...items].sort((a, b) => cost.get(a.id)! - cost.get(b.id)!)) {
+      const x = costX(cost.get(p.id)!);
+      let y = impactY(p.impact ?? 3);
+      for (let k = 1; taken.some((t) => Math.abs(t.x - x) < 7.5 && Math.abs(t.y - y) < 8) && k < 8; k++) y = impactY(p.impact ?? 3) + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 8.5;
+      taken.push({ x, y });
+      placed.push({ id: p.id, x, y });
+    }
   }
+  const quads = QUADRANTS[axis];
 
   return (
     <div className="stack" style={{ gap: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 4px' }}>
+        <span className="row-sub" style={{ fontSize: 13 }}>Zet impact af tegen</span>
+        <div className="mini-seg" role="radiogroup" aria-label="Horizontale as">
+          <button role="radio" aria-checked={axis === 'moeite'} className={axis === 'moeite' ? 'on' : ''} onClick={() => setAxis('moeite')}>Moeite</button>
+          <button role="radio" aria-checked={axis === 'kosten'} className={axis === 'kosten' ? 'on' : ''} onClick={() => setAxis('kosten')}>Kosten</button>
+        </div>
+      </div>
       <div className="card" style={{ padding: '14px 14px 10px 30px', position: 'relative' }} onClick={() => setPicked(undefined)}>
         <span style={{ position: 'absolute', left: 8, top: '50%', transform: 'rotate(-90deg) translateX(50%)', transformOrigin: 'left top', fontSize: 11, fontWeight: 600, color: 'var(--text-2)' }}>IMPACT</span>
         <div className="matrix">
-          <div className="q q1">Snelle winst</div>
-          <div className="q q2">Grote klappers</div>
-          <div className="q q3">Opvullers</div>
-          <div className="q q4">Later</div>
+          {quads.map((q) => <div key={q.key} className={`q ${q.key}`}>{q.name}</div>)}
           {placed.map(({ id, x, y }) => (
-            <button key={id} className={`mdot${d.state[id] === 'op_slot' ? ' locked' : ''}${picked === id ? ' picked' : ''}`} style={{ left: `${x}%`, top: `${y}%` }} aria-label={data.projects[id].title} onClick={(e) => { e.stopPropagation(); setPicked(picked === id ? undefined : id); }}>
+            <button key={id} className={`mdot${d.state[id] === 'op_slot' ? ' locked' : ''}${picked === id ? ' picked' : ''}`} style={{ left: `${x}%`, top: `${y}%`, transition: 'left 0.5s cubic-bezier(0.32, 0.72, 0, 1), top 0.5s cubic-bezier(0.32, 0.72, 0, 1)' }} aria-label={data.projects[id].title} onClick={(e) => { e.stopPropagation(); setPicked(picked === id ? undefined : id); }}>
               {num.get(id)}
             </button>
           ))}
@@ -261,6 +317,7 @@ function Matrix({ nav }: { nav: Nav }) {
             const pos = placed.find((q) => q.id === picked);
             if (!pos) return null;
             const below = pos.y < 30;
+            const r = estimate(data.projects[picked]);
             return (
               <button
                 className={`mtip${below ? ' below' : ''}`}
@@ -269,7 +326,7 @@ function Matrix({ nav }: { nav: Nav }) {
               >
                 <span className="row-main">
                   <span style={{ fontSize: 14, fontWeight: 600 }}>{data.projects[picked].title}</span>
-                  <span className="row-sub">{STATE_LABEL[d.state[picked]]} · tik om te openen</span>
+                  <span className="row-sub">{axis === 'kosten' && r ? formatRange(r) : STATE_LABEL[d.state[picked]]} · tik om te openen</span>
                 </span>
                 <Icon name="chevronRight" size={14} stroke={2.5} />
               </button>
@@ -277,7 +334,7 @@ function Matrix({ nav }: { nav: Nav }) {
           })()}
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, fontWeight: 600, color: 'var(--text-2)', paddingTop: 8 }}>
-          <span>S</span><span>MOEITE</span><span>XL</span>
+          {axis === 'moeite' ? <><span>S</span><span>MOEITE</span><span>XL</span></> : <><span>{values.length ? shortEuro(lo) : '€'}</span><span>KOSTEN</span><span>{values.length ? shortEuro(hi) : '€€€'}</span></>}
         </div>
       </div>
       <div style={{ display: 'flex', gap: 14, fontSize: 12, color: 'var(--text-2)', padding: '0 4px', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -285,8 +342,8 @@ function Matrix({ nav }: { nav: Nav }) {
         {!onlyOpen && <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 10, height: 10, borderRadius: 5, border: '2px solid var(--text-3)' }} />Wacht</span>}
         <button className="link-btn" style={{ marginLeft: 'auto' }} onClick={() => { setOnlyOpen(!onlyOpen); setPicked(undefined); }}>{onlyOpen ? 'Toon wachtende' : 'Verberg wachtende'}</button>
       </div>
-      {QUADRANTS.map((q) => {
-        const ids = items.filter((p) => quadrantOf(p.effort ?? 'M', p.impact ?? 3) === q.key).map((p) => p.id);
+      {quads.map((q) => {
+        const ids = items.filter((p) => quadrantOf(p.id) === q.key).map((p) => p.id);
         if (!ids.length) return null;
         return (
           <div className="section" key={q.key}>
@@ -297,7 +354,7 @@ function Matrix({ nav }: { nav: Nav }) {
                   <span className={`mnum${d.state[id] === 'op_slot' ? ' locked' : ''}`}>{num.get(id)}</span>
                   <span className="row-main">
                     <span className="row-title">{data.projects[id].title}</span>
-                    <span className="row-sub">{[STATE_LABEL[d.state[id]], `moeite ${data.projects[id].effort ?? '?'}`, `impact ${data.projects[id].impact ?? '?'}/5`].join(' · ')}</span>
+                    <span className="row-sub">{[STATE_LABEL[d.state[id]], axis === 'kosten' ? formatRange(estimate(data.projects[id])) : `moeite ${data.projects[id].effort ?? '?'}`, `impact ${data.projects[id].impact ?? '?'}/5`].join(' · ')}</span>
                   </span>
                 </button>
               ))}
@@ -305,6 +362,23 @@ function Matrix({ nav }: { nav: Nav }) {
           </div>
         );
       })}
+      {noPrice.length > 0 && (
+        <div className="section">
+          <div className="section-head"><span className="section-label">Nog geen prijs</span><span className="section-meta">tik om een schatting te geven</span></div>
+          <div className="list">
+            {noPrice.map((p) => (
+              <button key={p.id} className="row tappable" onClick={() => nav.openEdit(p.id)}>
+                <ProjectIcon p={p} size={30} />
+                <span className="row-main">
+                  <span className="row-title">{p.title}</span>
+                  <span className="row-sub">{STATE_LABEL[d.state[p.id]]} · impact {p.impact ?? '?'}/5</span>
+                </span>
+                <span style={{ color: 'var(--accent)', fontSize: 14 }}>Prijs toevoegen</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
