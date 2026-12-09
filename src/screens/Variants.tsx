@@ -97,13 +97,12 @@ export function VariantsSection({ p, compact }: { p: Project; /** klein houden a
                   {v.photos.length > 1 && <span className="variant-count">{v.photos.length} foto's</span>}
                 </span>
                 <span className="variant-body">
-                  <span className="row-sub">Variant {letter(i)}{cost ? ` · ${formatRange(cost)}` : ''}</span>
+                  {(v.photos[0] || cost) && <span className="row-sub">{[v.photos[0] ? `Variant ${letter(i)}` : '', cost ? formatRange(cost) : ''].filter(Boolean).join(' · ')}</span>}
                   <span className="variant-title" style={{ color: v.title ? undefined : 'var(--text-3)' }}>{v.title || 'Nog zonder naam'}</span>
                   {(v.effort || v.impact) && <span className="row-sub">{[v.effort ? `moeite ${v.effort}` : '', v.impact ? `impact ${v.impact}/5` : ''].filter(Boolean).join(' · ')}</span>}
                   {v.pros.slice(0, 2).map((t, k) => <span key={`p${k}`} className="variant-point pro"><Icon name="thumbUp" size={13} stroke={2.2} />{t}</span>)}
                   {v.cons.slice(0, 2).map((t, k) => <span key={`c${k}`} className="variant-point con"><Icon name="thumbDown" size={13} stroke={2.2} />{t}</span>)}
                   {v.pros.length + v.cons.length > 4 && <span className="row-sub">en nog {v.pros.length + v.cons.length - Math.min(2, v.pros.length) - Math.min(2, v.cons.length)} punten</span>}
-                  {!v.pros.length && !v.cons.length && <span className="row-sub">Tik om uit te werken</span>}
                 </span>
               </button>
             );
@@ -218,7 +217,7 @@ function VariantSheet({ projectId, variantId, onClose }: { projectId: string; va
                     ))}
                   </div>
                 </div>
-                <div className="form-hint">{v.effort ? `${v.effort} · ongeveer ${EFFORT_HINT[v.effort]}` : `Leeg = zoals bij het project${p.effort ? ` (${p.effort})` : ''}`}</div>
+                <div className="form-hint">{v.effort ? `${v.effort} · ongeveer ${EFFORT_HINT[v.effort]}` : `Zoals project${p.effort ? ` (${p.effort})` : ''}`}</div>
                 <div className="form-row">
                   <span className="label">Impact</span>
                   <div className="impact-dots" role="radiogroup" aria-label="Impact van deze variant">
@@ -229,7 +228,7 @@ function VariantSheet({ projectId, variantId, onClose }: { projectId: string; va
                     ))}
                   </div>
                 </div>
-                <div className="form-hint">{v.impact ? `${v.impact} van 5 · ${IMPACT_HINT[v.impact]}` : `Leeg = zoals bij het project${p.impact ? ` (${p.impact} van 5)` : ''}`}</div>
+                <div className="form-hint">{v.impact ? `${v.impact} van 5 · ${IMPACT_HINT[v.impact]}` : `Zoals project${p.impact ? ` (${p.impact} van 5)` : ''}`}</div>
                 <div className="form-row">
                   <span className="label">Kosten</span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -239,7 +238,6 @@ function VariantSheet({ projectId, variantId, onClose }: { projectId: string; va
                   </div>
                 </div>
               </div>
-              <span className="row-sub" style={{ padding: '0 4px', fontSize: 13 }}>Kies je deze variant, dan rekent het project met deze inschatting.</span>
             </div>
 
             <div className="section">
@@ -329,7 +327,7 @@ function CompareSheet({ p, onClose, onOpen }: { p: Project; onClose: () => void;
                 {cols.map((c) => <span key={`m${c.i}`} className="cmp-cell cmp-list">{c.v.cons.length ? c.v.cons.map((t, k) => <span key={k} className="variant-point con"><Icon name="thumbDown" size={12} stroke={2.2} />{t}</span>) : '–'}</span>)}
               </div>
             </div>
-            <span className="row-sub" style={{ padding: '0 4px', fontSize: 13, lineHeight: 1.4 }}>Groen is het beste per regel. Tik op een variant om hem te openen en te kiezen.</span>
+            <span className="row-sub" style={{ padding: '0 4px', fontSize: 13, lineHeight: 1.4 }}>Groen is het beste per regel.</span>
           </div>
         </>
       )}

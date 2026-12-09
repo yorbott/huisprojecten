@@ -155,7 +155,6 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
                         <button className={x.kind === 'hard' ? 'on' : ''} onClick={() => setDeps(deps.map((y) => (y.id === x.id ? { ...y, kind: 'hard' } : y)))}>Moet eerst</button>
                         <button className={x.kind === 'soft' ? 'on' : ''} onClick={() => setDeps(deps.map((y) => (y.id === x.id ? { ...y, kind: 'soft' } : y)))}>Liefst eerst</button>
                       </div>
-                      <span className="row-sub">{x.kind === 'hard' ? 'Dit project kan pas beginnen als dat klaar is.' : 'Alleen een tip voor de volgorde; je kunt al beginnen.'}</span>
                     </div>
                   );
                 })}
@@ -220,7 +219,6 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
                         </span>
                         <button className="del-btn" aria-label="Geen alternatief meer" onClick={() => setAltOf(undefined)}><Icon name="close" size={18} /></button>
                       </div>
-                      <span className="row-sub">Je doet het een óf het ander. Kies je er een, dan valt de rest af en kleurt die tak grijs.</span>
                     </>
                   ) : pickingAlt ? (
                     <div className="stack fade-in" style={{ gap: 6 }}>
@@ -241,7 +239,6 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
                   ) : (
                     <>
                       <button className="link-btn" style={{ textAlign: 'left', fontSize: 15 }} onClick={() => setPickingAlt(true)}>Is een alternatief voor…</button>
-                      <span className="row-sub">Twijfel je tussen twee aanpakken met elk hun eigen vervolg? Bijvoorbeeld keuken wrappen óf vervangen, waarbij alleen vervangen ruimte geeft voor een kookeiland.</span>
                     </>
                   )}
                 </div>

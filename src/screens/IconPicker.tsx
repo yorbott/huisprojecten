@@ -46,7 +46,6 @@ export function IconPicker({ value, title, room, onPick, onClose }: { value?: st
               <span className="p-icon" style={{ width: 44, height: 44, borderRadius: 12, background: color, color: '#fff' }}><Glyph name={auto} size={26} /></span>
               <span className="row-main">
                 <span style={{ fontSize: 16, fontWeight: 600 }}>Automatisch</span>
-                <span className="row-sub" style={{ fontSize: 13 }}>Kiest zelf een icoon dat bij de naam past</span>
               </span>
               {!value && <span style={{ color: 'var(--accent)' }}><Icon name="check" size={20} stroke={2.6} /></span>}
             </button>

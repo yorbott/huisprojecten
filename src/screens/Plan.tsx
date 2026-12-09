@@ -4,7 +4,7 @@ import { setHideDone, useData, useDerived, useHideDone } from '../store';
 import type { AppData, Effort } from '../types';
 import { letter } from './Variants';
 import { useExperimental } from '../flags';
-import { Icon, ProjectIcon, ScreenShell, STATE_LABEL, toast } from '../ui';
+import { Icon, ProjectIcon, ScreenShell, STATE_LABEL } from '../ui';
 import type { Nav } from '../App';
 
 /** Eén korte regel onder een project, met de vaste woorden Kan nu · Bezig · Wacht · Klaar. */
@@ -50,7 +50,7 @@ export function DoneFilterButton() {
   const hide = useHideDone();
   return (
     <button className={`icon-btn ${hide ? 'filled' : 'plain'}`} aria-pressed={hide} aria-label={hide ? 'Toon afgeronde projecten' : 'Verberg afgeronde projecten'}
-      onClick={() => { setHideDone(!hide); toast(hide ? 'Afgeronde projecten zichtbaar' : 'Afgeronde projecten verborgen'); }}>
+      onClick={() => setHideDone(!hide)}>
       <Icon name="filter" size={20} stroke={hide ? 2.2 : 2} />
     </button>
   );
@@ -149,7 +149,7 @@ function TrajectCard({ t, nav }: { t: Traject; nav: Nav }) {
         <span className="row-main" style={{ gap: 6 }}>
           <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
             <span style={{ fontSize: 16, fontWeight: 600 }}>{t.name}</span>
-            <span className="row-sub" style={{ fontSize: 13, whiteSpace: 'nowrap' }}>{complete ? 'Klaar' : `stap ${t.currentStep} van ${t.steps}`}</span>
+            <span className="row-sub" style={{ fontSize: 13, whiteSpace: 'nowrap' }}>{complete ? 'Klaar' : t.steps > 1 ? `stap ${t.currentStep} van ${t.steps}` : ''}</span>
           </span>
           <span className="progress"><span style={{ display: 'block', height: '100%', borderRadius: 3, background: complete ? 'var(--green)' : 'var(--accent)', width: `${(t.done / t.ids.length) * 100}%` }} /></span>
           <span className="row-sub" style={{ fontSize: 13 }}>
@@ -479,8 +479,7 @@ function Matrix({ nav }: { nav: Nav }) {
 
   return (
     <div className="stack" style={{ gap: 12 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 4px' }}>
-        <span className="row-sub" style={{ fontSize: 13 }}>Zet impact af tegen</span>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', padding: '0 4px' }}>
         <div className="mini-seg" role="radiogroup" aria-label="Horizontale as">
           <button role="radio" aria-checked={axis === 'moeite'} className={axis === 'moeite' ? 'on' : ''} onClick={() => setAxis('moeite')}>Moeite</button>
           <button role="radio" aria-checked={axis === 'kosten'} className={axis === 'kosten' ? 'on' : ''} onClick={() => setAxis('kosten')}>Kosten</button>
@@ -523,11 +522,8 @@ function Matrix({ nav }: { nav: Nav }) {
           {axis === 'moeite' ? <><span>S</span><span>MOEITE</span><span>XL</span></> : <><span>{values.length ? shortEuro(lo) : '€'}</span><span>KOSTEN</span><span>{values.length ? shortEuro(hi) : '€€€'}</span></>}
         </div>
       </div>
-      <div style={{ display: 'flex', gap: 14, fontSize: 12, color: 'var(--text-2)', padding: '0 4px', flexWrap: 'wrap', alignItems: 'center' }}>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 10, height: 10, borderRadius: 5, background: 'var(--accent)' }} />Kan nu</span>
-        {links.length > 0 && <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 14, borderTop: '2px dashed var(--accent)' }} />Nog kiezen</span>}
-        {!onlyOpen && <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 10, height: 10, borderRadius: 5, border: '2px solid var(--text-3)' }} />Wacht</span>}
-        <button className="link-btn" style={{ marginLeft: 'auto' }} onClick={() => { setOnlyOpen(!onlyOpen); setPicked(undefined); }}>{onlyOpen ? 'Toon wachtende' : 'Verberg wachtende'}</button>
+      <div style={{ display: 'flex', padding: '0 4px', justifyContent: 'flex-end' }}>
+        <button className="link-btn" onClick={() => { setOnlyOpen(!onlyOpen); setPicked(undefined); }}>{onlyOpen ? 'Toon wachtende' : 'Verberg wachtende'}</button>
       </div>
       {quads.map((q) => {
         const list = items.filter((e) => quadrantOf(e) === q.key);
@@ -544,7 +540,7 @@ function Matrix({ nav }: { nav: Nav }) {
                     <span className={`mnum${d.state[e.id] === 'op_slot' ? ' locked' : ''}`}>{e.label}</span>
                     <span className="row-main">
                       <span className="row-title">{p.title}{v ? <span style={{ fontWeight: 400, color: 'var(--text-2)' }}> · {v.title || `variant ${letter(e.vi!)}`}</span> : null}</span>
-                      <span className="row-sub">{[roomOf(p), v ? 'Nog kiezen' : STATE_LABEL[d.state[e.id]], axis === 'kosten' && e.cost != null ? formatRange(v ? variantEstimate(p, v).cost : estimate(p)) : `moeite ${e.effort ?? '?'}`, `impact ${e.impact ?? '?'}/5`].join(' · ')}</span>
+                      <span className="row-sub">{[roomOf(p), v ? 'Nog kiezen' : STATE_LABEL[d.state[e.id]]].filter(Boolean).join(' · ')}</span>
                     </span>
                   </button>
                 );
@@ -555,7 +551,7 @@ function Matrix({ nav }: { nav: Nav }) {
       })}
       {noPrice.length > 0 && (
         <div className="section">
-          <div className="section-head"><span className="section-label">Nog geen prijs</span><span className="section-meta">tik om een schatting te geven</span></div>
+          <div className="section-head"><span className="section-label">Nog geen prijs</span></div>
           <div className="list">
             {noPrice.map((p) => (
               <button key={p.id} className="row tappable" onClick={() => nav.openEdit(p.id)}>

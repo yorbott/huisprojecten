@@ -44,7 +44,6 @@ export function IdeeenScreen({ nav }: { nav: Nav }) {
               </SwipeRow>
             ))}
           </div>
-          <p className="row-sub" style={{ textAlign: 'center', fontSize: 12, margin: 0 }}>Veeg naar links om een idee te verwijderen</p>
         </div>
       )}
     </ScreenShell>

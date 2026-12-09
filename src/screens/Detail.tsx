@@ -47,7 +47,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
   const altChosen = altGroup ? d.alt.chosen[altRootId] : undefined;
   // starten = kiezen: bij een keuzepunt vallen de andere alternatieven dan af
   const claim = () => { if (altGroup && !altChosen) chooseAlternative(id, id); };
-  const start = () => { claim(); startProject(id); toast(altGroup && !altChosen ? 'Gestart; de andere keuze valt af' : 'Project gestart'); };
+  const start = () => { claim(); startProject(id); if (altGroup && !altChosen) toast('Gestart; de andere keuze valt af'); };
   const stepsDone = p.steps.filter((s) => s.done).length;
   const waitingOn = p.deps.filter((x) => data.projects[x.id]);
   const blockers = waitingOn.filter((x) => x.kind === 'hard' && data.projects[x.id].status !== 'klaar' && !d.alt.dead.has(x.id)
@@ -180,7 +180,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
             </form>
           </div>
           {p.steps.length === 0 && state !== 'klaar' && (
-            <span className="row-sub" style={{ padding: '0 4px', fontSize: 13 }}>Deel het werk op in stappen. Vink je de laatste af, dan is het project vanzelf klaar.</span>
+            <span className="row-sub" style={{ padding: '0 4px', fontSize: 13 }}>Vink je de laatste stap af, dan is het project vanzelf klaar.</span>
           )}
         </div>
   );
@@ -226,7 +226,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
             {altGroup && altChosen && altChosen !== id ? (
               <div className="status-title" style={{ justifyContent: 'space-between' }}>
                 <span>Afgevallen · je koos {nameWithRoom(data.projects[altChosen])}</span>
-                <button className="link-btn" style={{ fontSize: 14, fontWeight: 600 }} onClick={() => { chooseAlternative(id, id); toast('Toch dit gekozen'); }}>Toch dit kiezen</button>
+                <button className="link-btn" style={{ fontSize: 14, fontWeight: 600 }} onClick={() => chooseAlternative(id, id)}>Toch dit kiezen</button>
               </div>
             ) : (
               <>
@@ -240,7 +240,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
           <div className="card status-card done">
             <div className="status-title" style={{ justifyContent: 'space-between' }}>
               <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Icon name="check" size={16} stroke={3} />Klaar{p.completedAt ? ` op ${formatDate(p.completedAt)}` : ''}{p.completedBy ? ` · ${p.completedBy}` : ''}</span>
-              <button className="link-btn" style={{ fontSize: 14, fontWeight: 600 }} onClick={() => { reopenProject(id); toast('Project staat weer open'); }}>Niet klaar</button>
+              <button className="link-btn" style={{ fontSize: 14, fontWeight: 600 }} onClick={() => reopenProject(id)}>Niet klaar</button>
             </div>
           </div>
         )}
@@ -258,8 +258,8 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
                     <button className={`row${isMe ? '' : ' tappable'}${d.state[m] === 'afgevallen' ? ' gone' : ''}`} onClick={() => !isMe && nav.openProject(m)}>
                       <ProjectIcon p={mp} size={30} state={d.state[m]} />
                       <span className="row-main">
-                        <span style={{ fontSize: 15, fontWeight: isMe ? 600 : 400 }}>{mp.title}{isMe ? ' (dit project)' : ''}</span>
-                        <span className="row-sub">{roomOf(mp) && mp.room !== p.room ? `${mp.room} · ` : ''}{altChosen === m ? 'Gekozen' : altChosen ? 'Afgevallen' : `${STATE_LABEL[d.state[m]]} · nog niet gekozen`}</span>
+                        <span style={{ fontSize: 15, fontWeight: isMe ? 600 : 400 }}>{mp.title}</span>
+                        {(() => { const sub = [roomOf(mp) && mp.room !== p.room ? mp.room : '', altChosen === m ? 'Gekozen' : altChosen ? 'Afgevallen' : ''].filter(Boolean).join(' · '); return sub ? <span className="row-sub">{sub}</span> : null; })()}
                       </span>
                       {altChosen === m && <span style={{ color: 'var(--green)' }}><Icon name="check" size={18} stroke={3} /></span>}
                       {!isMe && <span className="chev"><Icon name="chevronRight" size={14} stroke={2.5} /></span>}
@@ -269,11 +269,10 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
               })}
             </div>
             {!altChosen ? (
-              <button className="btn secondary" style={{ height: 44, fontSize: 15 }} onClick={() => { chooseAlternative(id, id); toast('Gekozen; de rest valt af'); }}>Kies {p.title}</button>
+              <button className="btn secondary" style={{ height: 44, fontSize: 15 }} onClick={() => chooseAlternative(id, id)}>Kies {p.title}</button>
             ) : altChosen === id && p.status === 'open' ? (
               <button className="link-btn" style={{ fontSize: 14, alignSelf: 'flex-start', padding: '0 4px' }} onClick={() => chooseAlternative(id, undefined)}>Keuze ongedaan maken</button>
             ) : null}
-            <span className="row-sub" style={{ padding: '0 4px', fontSize: 13 }}>Je doet er één van. Wat je niet kiest, en alles wat daarop volgt, valt af.</span>
           </div>
         )}
 
@@ -316,8 +315,8 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
           onClose={() => setMenu(false)}
           actions={[
             ...(exp ? [{ label: altGroup ? 'Nog een alternatief toevoegen' : 'Alternatief toevoegen', onClick: () => nav.openNew({ alternativeOf: id, room: p.room, deps: p.deps }) }] : []),
-            isGoal ? { label: 'Niet meer als doel', onClick: () => setGoal(undefined) } : { label: 'Instellen als doel', onClick: () => { setGoal(id); toast('Doel ingesteld'); } },
-            ...(state === 'klaar' ? [{ label: 'Markeer als niet klaar', onClick: () => { reopenProject(id); toast('Project staat weer open'); } }] : []),
+            isGoal ? { label: 'Niet meer als doel', onClick: () => setGoal(undefined) } : { label: 'Instellen als doel', onClick: () => setGoal(id) },
+            ...(state === 'klaar' ? [{ label: 'Markeer als niet klaar', onClick: () => reopenProject(id) }] : []),
             { label: 'Verwijderen', destructive: true, onClick: () => { deleteProject(id); toast('Project verwijderd'); } },
           ]}
         />

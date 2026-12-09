@@ -88,10 +88,82 @@ export function useClosing(onDone: () => void, ms = 240) {
 
 export function Sheet({ children, onClose, white, top }: { children: (close: () => void) => ReactNode; onClose: () => void; white?: boolean; /** boven een andere sheet */ top?: boolean }) {
   const { leaving, close } = useClosing(onClose);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(close);
+  closeRef.current = close;
+
+  // Naar beneden vegen om te sluiten, zoals in iOS: vanaf de hendel en de kop altijd,
+  // vanuit de inhoud alleen als die helemaal bovenaan staat.
+  useEffect(() => {
+    const el = sheetRef.current;
+    const bd = backdropRef.current;
+    if (!el) return;
+    let startX = 0, startY = 0, lastY = 0, lastT = 0, speed = 0, dy = 0;
+    let state: 'idle' | 'maybe' | 'drag' = 'idle';
+    const onStart = (e: TouchEvent) => {
+      const target = e.target as HTMLElement;
+      const body = el.querySelector<HTMLElement>('.sheet-body');
+      if (target.closest('input, textarea, select, [contenteditable], .no-sheet-drag')) { state = 'idle'; return; }
+      // in een scrollende lijst binnen de sheet (bijv. foto's opzij) niet
+      const inner = target.closest<HTMLElement>('.sheet-body *');
+      let scroller: HTMLElement | null = inner;
+      while (scroller && scroller !== body) { if (scroller.scrollTop > 0) { state = 'idle'; return; } scroller = scroller.parentElement; }
+      if (body?.contains(target) && body.scrollTop > 0) { state = 'idle'; return; }
+      const t = e.touches[0];
+      startX = t.clientX; startY = lastY = t.clientY; lastT = performance.now(); speed = 0; dy = 0;
+      state = 'maybe';
+    };
+    const onMove = (e: TouchEvent) => {
+      if (state === 'idle') return;
+      const t = e.touches[0];
+      const ddy = t.clientY - startY;
+      if (state === 'maybe') {
+        if (Math.abs(ddy) < 6 && Math.abs(t.clientX - startX) < 6) return;
+        if (ddy <= 0 || Math.abs(t.clientX - startX) > Math.abs(ddy)) { state = 'idle'; return; }
+        state = 'drag';
+        (document.activeElement as HTMLElement | null)?.blur?.();
+      }
+      e.preventDefault();
+      const now = performance.now();
+      speed = (t.clientY - lastY) / Math.max(1, now - lastT);
+      lastY = t.clientY; lastT = now;
+      dy = Math.max(0, ddy);
+      el.style.animation = 'none';
+      el.style.transition = 'none';
+      el.style.transform = `translateY(${dy}px)`;
+      if (bd) { bd.style.animation = 'none'; bd.style.transition = 'none'; bd.style.opacity = String(Math.max(0, 1 - dy / el.offsetHeight)); }
+    };
+    const onEnd = () => {
+      if (state !== 'drag') { state = 'idle'; return; }
+      state = 'idle';
+      if (dy > el.offsetHeight * 0.3 || (speed > 0.5 && dy > 30)) {
+        el.style.transition = 'transform 0.24s cubic-bezier(0.3, 0, 0.8, 0.6)';
+        el.style.transform = 'translateY(100%)';
+        if (bd) { bd.style.transition = 'opacity 0.24s'; bd.style.opacity = '0'; }
+        closeRef.current();
+      } else {
+        el.style.transition = 'transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1)';
+        el.style.transform = 'translateY(0)';
+        if (bd) { bd.style.transition = 'opacity 0.35s'; bd.style.opacity = '1'; }
+      }
+    };
+    el.addEventListener('touchstart', onStart, { passive: true });
+    el.addEventListener('touchmove', onMove, { passive: false });
+    el.addEventListener('touchend', onEnd);
+    el.addEventListener('touchcancel', onEnd);
+    return () => {
+      el.removeEventListener('touchstart', onStart);
+      el.removeEventListener('touchmove', onMove);
+      el.removeEventListener('touchend', onEnd);
+      el.removeEventListener('touchcancel', onEnd);
+    };
+  }, []);
+
   return (
     <>
-      <div className={`sheet-backdrop${top ? ' top' : ''}${leaving ? ' leaving' : ''}`} onClick={close} />
-      <div className={`sheet${white ? ' white' : ''}${top ? ' top' : ''}${leaving ? ' leaving' : ''}`} role="dialog" aria-modal="true">
+      <div ref={backdropRef} className={`sheet-backdrop${top ? ' top' : ''}${leaving ? ' leaving' : ''}`} onClick={close} />
+      <div ref={sheetRef} className={`sheet${white ? ' white' : ''}${top ? ' top' : ''}${leaving ? ' leaving' : ''}`} role="dialog" aria-modal="true">
         <div className="sheet-grabber"><span /></div>
         {children(close)}
       </div>
