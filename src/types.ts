@@ -32,6 +32,9 @@ export interface Variant {
   notes: string;
   costMin?: number;
   costMax?: number;
+  /** eigen inschatting; leeg = zoals bij het project */
+  effort?: Effort;
+  impact?: number;
   createdAt: number;
 }
 

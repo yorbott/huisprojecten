@@ -10,3 +10,24 @@
 .sync-dot.bezig { background: var(--accent); animation: pulse 1s ease-in-out infinite alternate; }
 .sync-dot.fout { background: var(--red); }
 @keyframes pulse { from { opacity: 0.5; } to { opacity: 1; } }
+
+/* ---------- Varianten vergelijken ---------- */
+.cmp-scroll { overflow-x: auto; margin: 0 -16px; padding: 0 16px; }
+.cmp-grid { display: grid; gap: 1px; background: var(--sep); border-radius: 14px; overflow: hidden; }
+.cmp-grid > * { background: var(--card); padding: 10px 12px; }
+.cmp-head { border: 0; text-align: left; display: flex; flex-direction: column; gap: 2px; font-size: inherit; cursor: pointer; }
+.cmp-head.chosen { box-shadow: inset 0 -3px 0 var(--green); }
+.cmp-label { font-size: 13px; color: var(--text-2); font-weight: 600; }
+.cmp-cell { font-size: 14px; }
+.cmp-cell.best { color: var(--green-text); font-weight: 600; background: color-mix(in srgb, var(--green) 10%, var(--card)); }
+.cmp-cell.cmp-list { display: flex; flex-direction: column; gap: 4px; }
+.action-title { padding: 14px 16px; font-size: 13px; color: var(--text-2); text-align: center; border-bottom: 0.5px solid var(--sep); }
+
+/* ---------- Matrix: varianten die nog gekozen moeten worden ---------- */
+.mdot { width: auto; min-width: 22px; padding: 0 4px; transform: translate(-50%, -50%); }
+.mdot.picked { transform: translate(-50%, -50%) scale(1.25); }
+.mdot.variant { background: var(--card); color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.mdot.variant.picked { box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 3px var(--card), 0 0 0 5px var(--accent); }
+.mnum { width: auto; min-width: 24px; padding: 0 5px; }
+.mlinks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.mlinks line { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; opacity: 0.7; }

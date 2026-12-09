@@ -1,14 +1,20 @@
-import type { AppData, Effort, Project, ProjectState } from './types';
+import type { AppData, Effort, Project, ProjectState, Variant } from './types';
 
 /* ---------- Punten en huis-level ---------- */
 
 export const EFFORT_POINTS: Record<Effort, number> = { S: 10, M: 30, L: 60, XL: 100 };
 const IMPACT_MULT = [0.8, 0.9, 1, 1.1, 1.2];
 
-export function pointsFor(p: Pick<Project, 'effort' | 'impact'>): number {
-  const base = EFFORT_POINTS[p.effort ?? 'M'];
-  const mult = IMPACT_MULT[Math.min(5, Math.max(1, p.impact ?? 3)) - 1];
+/** Punten voor een moeite en impact. */
+export function rawPoints(effort: Effort | undefined, impact: number | undefined): number {
+  const base = EFFORT_POINTS[effort ?? 'M'];
+  const mult = IMPACT_MULT[Math.min(5, Math.max(1, impact ?? 3)) - 1];
   return Math.round(base * mult);
+}
+
+/** Punten voor een project; telt de moeite en impact van de gekozen variant als die er zijn. */
+export function pointsFor(p: Pick<Project, 'effort' | 'impact'> & Partial<Pick<Project, 'variants' | 'chosenVariantId'>>): number {
+  return rawPoints(effortOf(p), impactOf(p));
 }
 
 /** Totaal aantal punten dat nodig is om level n te bereiken (level 1 = 0). */
@@ -48,21 +54,59 @@ export interface Range {
   max: number;
 }
 
+type WithVariants = Partial<Pick<Project, 'variants' | 'chosenVariantId'>>;
+
 /** De gekozen variant, als die er is. */
-export function chosenVariant(p: Project) {
+export function chosenVariant(p: WithVariants) {
   return p.chosenVariantId ? p.variants?.find((v) => v.id === p.chosenVariantId) : undefined;
 }
 
-/** Schatting van een project. Heeft de gekozen variant een eigen prijs, dan telt die. */
-export function estimate(p: Project): Range | undefined {
-  const v = chosenVariant(p);
-  const own = v && (v.costMin != null || v.costMax != null);
-  const a = own ? v.costMin : p.costMin;
-  const b = own ? v.costMax : p.costMax;
+const hasOwnEstimate = (v: Variant) => v.effort != null || v.impact != null || v.costMin != null || v.costMax != null;
+
+/** Moet er nog gekozen worden tussen varianten die elk een eigen inschatting hebben? */
+export function pendingChoice(p: WithVariants): boolean {
+  return !p.chosenVariantId && (p.variants?.length ?? 0) >= 2 && p.variants!.some(hasOwnEstimate);
+}
+
+function rangeOf(a: number | undefined, b: number | undefined): Range | undefined {
   if (a == null && b == null) return undefined;
   const min = a ?? b!;
   const max = b ?? a!;
   return { min: Math.min(min, max), max: Math.max(min, max) };
+}
+
+/** Inschatting van één variant: eigen waarden, aangevuld met die van het project. */
+export function variantEstimate(p: Pick<Project, 'effort' | 'impact' | 'costMin' | 'costMax'>, v: Variant) {
+  const ownCost = v.costMin != null || v.costMax != null;
+  return {
+    effort: v.effort ?? p.effort,
+    impact: v.impact ?? p.impact,
+    cost: ownCost ? rangeOf(v.costMin, v.costMax) : rangeOf(p.costMin, p.costMax),
+  };
+}
+
+export const effortOf = (p: Pick<Project, 'effort'> & WithVariants) => chosenVariant(p)?.effort ?? p.effort;
+export const impactOf = (p: Pick<Project, 'impact'> & WithVariants) => chosenVariant(p)?.impact ?? p.impact;
+
+/** Bandbreedte van de punten zolang er nog gekozen moet worden. */
+export function pointsRange(p: Project): Range | undefined {
+  if (!pendingChoice(p)) return undefined;
+  const pts = p.variants.map((v) => { const e = variantEstimate(p, v); return rawPoints(e.effort, e.impact); });
+  return { min: Math.min(...pts), max: Math.max(...pts) };
+}
+
+/**
+ * Schatting van een project. Heeft de gekozen variant een eigen prijs, dan telt die.
+ * Moet er nog gekozen worden, dan loopt de schatting van de goedkoopste tot de duurste variant.
+ */
+export function estimate(p: Project): Range | undefined {
+  const v = chosenVariant(p);
+  if (v && (v.costMin != null || v.costMax != null)) return rangeOf(v.costMin, v.costMax);
+  if (pendingChoice(p)) {
+    const costs = p.variants.map((x) => variantEstimate(p, x).cost).filter((r): r is Range => !!r);
+    if (costs.length) return { min: Math.min(...costs.map((r) => r.min)), max: Math.max(...costs.map((r) => r.max)) };
+  }
+  return rangeOf(p.costMin, p.costMax);
 }
 
 /** Wat een project (nog) kost: werkelijk als klaar, anders laagste offerte of schatting. */
@@ -274,9 +318,9 @@ export function derive(data: AppData): Derived {
 
 /** Sortering voor "Beste keuze eerst" op het Nu-scherm. */
 export function bestScore(p: Project, d: Derived, projects: Record<string, Project>): number {
-  const effortIdx = { S: 0, M: 1, L: 2, XL: 3 }[p.effort ?? 'M'];
+  const effortIdx = { S: 0, M: 1, L: 2, XL: 3 }[effortOf(p) ?? 'M'];
   const softOpen = p.deps.filter((x) => x.kind === 'soft' && projects[x.id] && projects[x.id].status !== 'klaar').length;
-  return (p.impact ?? 3) * 2 - effortIdx * 1.2 + d.unlocks[p.id].length * 1.5 + (d.route.has(p.id) ? 3 : 0) - softOpen * 2;
+  return (impactOf(p) ?? 3) * 2 - effortIdx * 1.2 + d.unlocks[p.id].length * 1.5 + (d.route.has(p.id) ? 3 : 0) - softOpen * 2;
 }
 
 /* ---------- Opmaak ---------- */
