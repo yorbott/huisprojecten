@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import { formatRange } from '../logic';
+import { Fragment, useEffect, useRef, useState } from 'react';
+import { formatRange, rawPoints, variantEstimate } from '../logic';
 import { addVariant, chooseVariant, getData, removeVariant, updateVariant, useData } from '../store';
-import type { Project, Variant } from '../types';
-import { Icon, parseEuro, Sheet, toast } from '../ui';
+import type { Effort, Project, Variant } from '../types';
+import { EFFORT_HINT, Icon, IMPACT_HINT, parseEuro, Sheet, toast } from '../ui';
 import { roomColor } from '../projectIcon';
 import { cachedPhoto, loadPhoto } from '../sync';
 
@@ -19,7 +19,7 @@ function Photo({ src }: { src: string }) {
 }
 
 export const letter = (i: number) => String.fromCharCode(65 + i);
-const isEmpty = (v: Variant) => !v.title.trim() && !v.photos.length && !v.pros.length && !v.cons.length && !v.notes.trim() && v.costMin == null && v.costMax == null;
+const isEmpty = (v: Variant) => !v.title.trim() && !v.photos.length && !v.pros.length && !v.cons.length && !v.notes.trim() && v.costMin == null && v.costMax == null && v.effort == null && v.impact == null;
 const costOf = (v: Variant) => (v.costMin != null || v.costMax != null ? { min: Math.min(v.costMin ?? v.costMax!, v.costMax ?? v.costMin!), max: Math.max(v.costMin ?? 0, v.costMax ?? 0) } : undefined);
 
 /** Verkleint een foto tot max. 1280 px, zodat hij licht genoeg is om lokaal te bewaren. */
@@ -43,6 +43,7 @@ async function shrink(file: File): Promise<string> {
 /** Blok 'Ontwerp' op de projectpagina: varianten naast elkaar om te vergelijken. */
 export function VariantsSection({ p, compact }: { p: Project; /** klein houden als er nog niets is (tijdens of na de klus) */ compact?: boolean }) {
   const [open, setOpen] = useState<string>();
+  const [comparing, setComparing] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   // na het sluiten de variant waar je mee bezig was netjes in beeld schuiven
   const closeSheet = () => {
@@ -61,7 +62,11 @@ export function VariantsSection({ p, compact }: { p: Project; /** klein houden a
     <div className="section">
       <div className="section-head">
         <span className="section-label">Ontwerp</span>
-        {p.variants.length > 1 && <span className="section-meta">{chosen ? `Gekozen: variant ${letter(p.variants.indexOf(chosen))}` : 'Vergelijk en kies je favoriet'}</span>}
+        {p.variants.length > 1 && (
+          <button className="link-btn" style={{ fontSize: 13, marginLeft: 'auto' }} onClick={() => setComparing(true)}>
+            {chosen ? `Gekozen: variant ${letter(p.variants.indexOf(chosen))} · Vergelijk` : 'Vergelijk'}
+          </button>
+        )}
       </div>
 
       {p.variants.length === 0 && compact ? (
@@ -94,6 +99,7 @@ export function VariantsSection({ p, compact }: { p: Project; /** klein houden a
                 <span className="variant-body">
                   <span className="row-sub">Variant {letter(i)}{cost ? ` · ${formatRange(cost)}` : ''}</span>
                   <span className="variant-title" style={{ color: v.title ? undefined : 'var(--text-3)' }}>{v.title || 'Nog zonder naam'}</span>
+                  {(v.effort || v.impact) && <span className="row-sub">{[v.effort ? `moeite ${v.effort}` : '', v.impact ? `impact ${v.impact}/5` : ''].filter(Boolean).join(' · ')}</span>}
                   {v.pros.slice(0, 2).map((t, k) => <span key={`p${k}`} className="variant-point pro"><Icon name="thumbUp" size={13} stroke={2.2} />{t}</span>)}
                   {v.cons.slice(0, 2).map((t, k) => <span key={`c${k}`} className="variant-point con"><Icon name="thumbDown" size={13} stroke={2.2} />{t}</span>)}
                   {v.pros.length + v.cons.length > 4 && <span className="row-sub">en nog {v.pros.length + v.cons.length - Math.min(2, v.pros.length) - Math.min(2, v.cons.length)} punten</span>}
@@ -111,6 +117,7 @@ export function VariantsSection({ p, compact }: { p: Project; /** klein houden a
       )}
 
       {open && <VariantSheet projectId={p.id} variantId={open} onClose={closeSheet} />}
+      {comparing && <CompareSheet p={p} onClose={() => setComparing(false)} onOpen={(vid) => { setComparing(false); window.setTimeout(() => setOpen(vid), 260); }} />}
     </div>
   );
 }
@@ -201,10 +208,30 @@ function VariantSheet({ projectId, variantId, onClose }: { projectId: string; va
             </div>
 
             <div className="section">
-              <div className="section-head"><span className="section-label">Kosten · optioneel</span></div>
+              <div className="section-head"><span className="section-label">Inschatting · optioneel</span></div>
               <div className="list">
                 <div className="form-row">
-                  <span className="label">Geschat</span>
+                  <span className="label">Moeite</span>
+                  <div className="mini-seg">
+                    {(['S', 'M', 'L', 'XL'] as Effort[]).map((e) => (
+                      <button key={e} className={v.effort === e ? 'on' : ''} onClick={() => set({ effort: v.effort === e ? undefined : e })}>{e}</button>
+                    ))}
+                  </div>
+                </div>
+                <div className="form-hint">{v.effort ? `${v.effort} · ongeveer ${EFFORT_HINT[v.effort]}` : `Leeg = zoals bij het project${p.effort ? ` (${p.effort})` : ''}`}</div>
+                <div className="form-row">
+                  <span className="label">Impact</span>
+                  <div className="impact-dots" role="radiogroup" aria-label="Impact van deze variant">
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <button key={n} role="radio" aria-checked={v.impact === n} aria-label={`Impact ${n} van 5`} onClick={() => set({ impact: v.impact === n ? undefined : n })}>
+                        <span className={v.impact != null && n <= v.impact ? 'on' : ''} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="form-hint">{v.impact ? `${v.impact} van 5 · ${IMPACT_HINT[v.impact]}` : `Leeg = zoals bij het project${p.impact ? ` (${p.impact} van 5)` : ''}`}</div>
+                <div className="form-row">
+                  <span className="label">Kosten</span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     <input className="num-input" inputMode="numeric" placeholder="€ van" aria-label="Kosten vanaf" defaultValue={v.costMin ?? ''} onChange={(e) => set({ costMin: parseEuro(e.target.value) })} />
                     <span className="row-sub">–</span>
@@ -212,6 +239,7 @@ function VariantSheet({ projectId, variantId, onClose }: { projectId: string; va
                   </div>
                 </div>
               </div>
+              <span className="row-sub" style={{ padding: '0 4px', fontSize: 13 }}>Kies je deze variant, dan rekent het project met deze inschatting.</span>
             </div>
 
             <div className="section">
@@ -229,7 +257,7 @@ function VariantSheet({ projectId, variantId, onClose }: { projectId: string; va
             ) : (
               <button className="btn green" onClick={() => {
                 chooseVariant(projectId, variantId);
-                toast(costOf(v) ? `${name} gekozen. De schatting volgt deze variant.` : `${name} gekozen`);
+                toast(costOf(v) || v.effort || v.impact ? `${name} gekozen. Het project rekent nu met deze inschatting.` : `${name} gekozen`);
                 close();
               }}>
                 <Icon name="check" size={20} stroke={2.8} />Kies deze variant
@@ -247,6 +275,62 @@ function VariantSheet({ projectId, variantId, onClose }: { projectId: string; va
               </div>
             </div>
           )}
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+/** Varianten naast elkaar: wat kost het, hoeveel werk is het en wat levert het op. Het beste per regel is groen. */
+function CompareSheet({ p, onClose, onOpen }: { p: Project; onClose: () => void; onOpen: (variantId: string) => void }) {
+  const EFF = ['S', 'M', 'L', 'XL'];
+  const cols = p.variants.map((v, i) => {
+    const e = variantEstimate(p, v);
+    return { v, i, ...e, points: rawPoints(e.effort, e.impact) };
+  });
+  const best = {
+    effort: Math.min(...cols.map((c) => (c.effort ? EFF.indexOf(c.effort) : 9))),
+    impact: Math.max(...cols.map((c) => c.impact ?? 0)),
+    cost: Math.min(...cols.map((c) => (c.cost ? (c.cost.min + c.cost.max) / 2 : Infinity))),
+    points: Math.max(...cols.map((c) => c.points)),
+  };
+  const many = cols.length > 1;
+  const cell = (good: boolean, text: string) => <span className={`cmp-cell${good && many ? ' best' : ''}`}>{text}</span>;
+  return (
+    <Sheet top onClose={onClose}>
+      {(close) => (
+        <>
+          <div className="sheet-header">
+            <span />
+            <span className="title">Vergelijk varianten</span>
+            <button style={{ textAlign: 'right', fontWeight: 600 }} onClick={close}>Gereed</button>
+          </div>
+          <div className="sheet-body">
+            <div className="cmp-scroll">
+              <div className="cmp-grid" style={{ gridTemplateColumns: `88px repeat(${cols.length}, minmax(118px, 1fr))` }}>
+                <span />
+                {cols.map((c) => (
+                  <button key={c.v.id} className={`cmp-head${c.v.id === p.chosenVariantId ? ' chosen' : ''}`} onClick={() => onOpen(c.v.id)}>
+                    <span className="row-sub">Variant {letter(c.i)}{c.v.id === p.chosenVariantId ? ' · gekozen' : ''}</span>
+                    <span style={{ fontSize: 15, fontWeight: 600 }}>{c.v.title || 'Nog zonder naam'}</span>
+                  </button>
+                ))}
+                <span className="cmp-label">Moeite</span>
+                {cols.map((c) => <Fragment key={`e${c.i}`}>{cell(!!c.effort && EFF.indexOf(c.effort) === best.effort, c.effort ? `${c.effort} · ${EFFORT_HINT[c.effort]}` : '–')}</Fragment>)}
+                <span className="cmp-label">Impact</span>
+                {cols.map((c) => <Fragment key={`i${c.i}`}>{cell(!!c.impact && c.impact === best.impact, c.impact ? `${c.impact} van 5` : '–')}</Fragment>)}
+                <span className="cmp-label">Kosten</span>
+                {cols.map((c) => <Fragment key={`k${c.i}`}>{cell(!!c.cost && (c.cost.min + c.cost.max) / 2 === best.cost, c.cost ? formatRange(c.cost) : '–')}</Fragment>)}
+                <span className="cmp-label">Punten</span>
+                {cols.map((c) => <Fragment key={`p${c.i}`}>{cell(c.points === best.points, `+${c.points}`)}</Fragment>)}
+                <span className="cmp-label">Goed</span>
+                {cols.map((c) => <span key={`g${c.i}`} className="cmp-cell cmp-list">{c.v.pros.length ? c.v.pros.map((t, k) => <span key={k} className="variant-point pro"><Icon name="thumbUp" size={12} stroke={2.2} />{t}</span>) : '–'}</span>)}
+                <span className="cmp-label">Minder</span>
+                {cols.map((c) => <span key={`m${c.i}`} className="cmp-cell cmp-list">{c.v.cons.length ? c.v.cons.map((t, k) => <span key={k} className="variant-point con"><Icon name="thumbDown" size={12} stroke={2.2} />{t}</span>) : '–'}</span>)}
+              </div>
+            </div>
+            <span className="row-sub" style={{ padding: '0 4px', fontSize: 13, lineHeight: 1.4 }}>Groen is het beste per regel. Tik op een variant om hem te openen en te kiezen.</span>
+          </div>
         </>
       )}
     </Sheet>
