@@ -97,29 +97,7 @@ function RouteCard({ nav }: { nav: Nav }) {
           {goal.status !== 'klaar' && d.routeCost && <span className="row-sub">{formatRange(d.routeCost)}</span>}
         </span>
       </div>
-      <ol className="timeline">
-        {d.routeSteps.map((id) => {
-          const st = d.state[id];
-          const isGoal = id === goal.id;
-          const isNext = id === nextId;
-          return (
-            <li key={id} className={`tl-item ${st}${isNext ? ' next' : ''}`}>
-              <button className="tl-btn" onClick={() => nav.openProject(id)}>
-                <span className="tl-dot">
-                  {st === 'klaar' ? <Icon name="check" size={12} stroke={3} /> : isGoal ? <Icon name="flag" size={12} stroke={2.6} /> : null}
-                </span>
-                <span className="row-main">
-                  <span className="tl-title">{data.projects[id].title}</span>
-                  <span className="row-sub">
-                    {roomOf(data.projects[id]) && `${roomOf(data.projects[id])} · `}{isNext ? (st === 'bezig' ? 'Bezig · hier werk je nu aan' : 'Kan nu · je volgende stap') : isGoal && st !== 'klaar' ? `${STATE_LABEL[st]} · je doel` : STATE_LABEL[st]}
-                  </span>
-                </span>
-                {isNext && <span className="tl-badge">Volgende</span>}
-              </button>
-            </li>
-          );
-        })}
-      </ol>
+      <ProjectTree ids={d.routeSteps} room={goal.room} nav={nav} goalId={goal.id} nextId={nextId} />
     </div>
   );
 }
@@ -160,7 +138,7 @@ function TrajectCard({ t, nav }: { t: Traject; nav: Nav }) {
       </button>
       {open && (
         <div className="traject-body fade-in">
-          {exp ? <TrajectTree t={t} nav={nav} /> : shown.map((id) => <Row key={id} id={id} nav={nav} />)}
+          {exp ? <ProjectTree ids={t.all} room={t.name.replace(/-traject( \d+)?$/, '')} nav={nav} /> : shown.map((id) => <Row key={id} id={id} nav={nav} />)}
         </div>
       )}
     </div>
@@ -182,10 +160,9 @@ interface TreeItem { key: string; id?: string; w: number }
  * Het traject als boom: elke stap een rij, lijnen van wat eerst moet naar wat erop volgt.
  * Lijnen die een rij overslaan krijgen een eigen baan, zodat ze nooit achter een kaart verdwijnen.
  */
-function TrajectTree({ t, nav }: { t: Traject; nav: Nav }) {
+function ProjectTree({ ids, room, nav, goalId, nextId }: { ids: string[]; /** ruimte die al duidelijk is; andere ruimtes krijgen een label */ room: string; nav: Nav; goalId?: string; nextId?: string }) {
   const data = useData();
   const d = useDerived();
-  const ids = t.all;
   const inT = new Set(ids);
   const groupOf = (id: string) => (d.alt.members[d.alt.rootOf[id]] ? d.alt.rootOf[id] : id);
   const memberIndex = (id: string) => d.alt.members[groupOf(id)]?.indexOf(id) ?? 0;
@@ -303,9 +280,11 @@ function TrajectTree({ t, nav }: { t: Traject; nav: Nav }) {
             const st = d.state[id];
             const chosen = d.alt.chosen[d.alt.rootOf[id]] === id && !!d.alt.members[d.alt.rootOf[id]] && st !== 'klaar';
             return (
-              <button key={id} className={`tree-node ${st}${chosen ? ' chosen' : ''}`} style={{ left: X(id) - NODE_W / 2, top: top(rowOf[id]), width: NODE_W, height: NODE_H }} onClick={() => nav.openProject(id)} aria-label={`${p.title}, ${STATE_LABEL[st]}`}>
+              <button key={id} className={`tree-node ${st}${chosen ? ' chosen' : ''}${id === goalId ? ' goal' : ''}`} style={{ left: X(id) - NODE_W / 2, top: top(rowOf[id]), width: NODE_W, height: NODE_H }} onClick={() => nav.openProject(id)} aria-label={`${p.title}, ${STATE_LABEL[st]}`}>
                 <ProjectIcon p={p} size={30} state={st} />
-                {roomOf(p) && !t.name.startsWith(p.room) && <span className="room">{p.room}</span>}
+                {id === goalId && <span className="tree-tag"><Icon name="flag" size={10} stroke={2.8} />Doel</span>}
+                {id === nextId && id !== goalId && <span className="tree-tag">Volgende</span>}
+                {roomOf(p) && p.room !== room && <span className="room">{p.room}</span>}
                 <span className="t">{p.title}</span>
               </button>
             );
