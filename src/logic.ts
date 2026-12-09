@@ -312,6 +312,20 @@ export function derive(data: AppData, exp = getExperimental()): Derived {
     groups.push(g);
   }
 
+  // nog te betalen: bij een keuzepunt zonder keuze tel je één alternatief, dus van het goedkoopste tot het duurste
+  const openCost = (open: string[]) => {
+    const singles: (Range | undefined)[] = [];
+    const choices = new Map<string, Range[]>();
+    for (const i of open) {
+      const r = rootOf[i];
+      const e = estimate(projects[i]);
+      if (members[r] && !chosen[r]) { if (e) choices.set(r, [...(choices.get(r) ?? []), e]); }
+      else singles.push(e);
+    }
+    for (const rs of choices.values()) singles.push({ min: Math.min(...rs.map((x) => x.min)), max: Math.max(...rs.map((x) => x.max)) });
+    return sumRanges(singles);
+  };
+
   const trajectOf: Record<string, string | undefined> = {};
   const trajecten: Traject[] = [];
   const losse: string[] = [];
@@ -337,7 +351,7 @@ export function derive(data: AppData, exp = getExperimental()): Derived {
       steps,
       currentStep,
       done: live.length - open.length,
-      remaining: sumRanges(open.map((i) => estimate(projects[i]))),
+      remaining: openCost(open),
     };
     trajecten.push(t);
     for (const i of g) trajectOf[i] = t.id;

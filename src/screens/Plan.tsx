@@ -132,6 +132,12 @@ function TrajectCard({ t, nav }: { t: Traject; nav: Nav }) {
   const [open, setOpen] = useState(false);
   const complete = t.done === t.ids.length;
   const next = t.ids.find((i) => d.state[i] === 'bezig') ?? t.ids.find((i) => d.state[i] === 'beschikbaar');
+  // staat de volgende stap bij een keuzepunt waarin nog niet gekozen is? Dan is de volgende stap: kiezen
+  const choice = next && d.state[next] === 'beschikbaar' && d.alt.members[d.alt.rootOf[next]] && !d.alt.chosen[d.alt.rootOf[next]]
+    ? d.alt.members[d.alt.rootOf[next]].filter((m) => d.state[m] === 'beschikbaar') : undefined;
+  const nextText = choice && choice.length > 1
+    ? `Kies: ${choice.map((m) => data.projects[m].title).join(' of ')}`
+    : next ? `${d.state[next] === 'bezig' ? 'Bezig' : 'Kan nu'}: ${data.projects[next].title}` : 'Wacht op een ander project';
   // een afgerond traject is alleen zichtbaar als het filter uit staat; dan alles tonen
   const shown = hide && !complete ? t.ids.filter((i) => data.projects[i].status !== 'klaar') : t.ids;
   return (
@@ -144,7 +150,7 @@ function TrajectCard({ t, nav }: { t: Traject; nav: Nav }) {
           </span>
           <span className="progress"><span style={{ display: 'block', height: '100%', borderRadius: 3, background: complete ? 'var(--green)' : 'var(--accent)', width: `${(t.done / t.ids.length) * 100}%` }} /></span>
           <span className="row-sub" style={{ fontSize: 13 }}>
-            {complete ? `${t.ids.length} projecten afgerond` : [next ? `Kan nu: ${data.projects[next].title}` : 'Wacht op een ander project', t.remaining ? formatRange(t.remaining) : ''].filter(Boolean).join(' · ')}
+            {complete ? `${t.ids.length} projecten afgerond` : [nextText, t.remaining ? formatRange(t.remaining) : ''].filter(Boolean).join(' · ')}
           </span>
         </span>
         <span className={`collapse-btn${open ? ' open' : ''}`}><Icon name="chevronDown" size={16} stroke={2.5} /></span>
