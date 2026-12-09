@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { estimate, formatRange, type Derived, type Traject } from '../logic';
+import { effortOf, estimate, formatRange, impactOf, pendingChoice, variantEstimate, type Derived, type Traject } from '../logic';
 import { setHideDone, useData, useDerived, useHideDone } from '../store';
-import type { AppData } from '../types';
+import type { AppData, Effort } from '../types';
+import { letter } from './Variants';
 import { Icon, ProjectIcon, ScreenShell, STATE_LABEL, toast } from '../ui';
 import type { Nav } from '../App';
 
@@ -225,6 +226,9 @@ const impactY = (impact: number) => (impact >= 4 ? ((5 - impact + 0.5) / 2) * 50
 
 const shortEuro = (n: number) => (n >= 10000 ? `€ ${Math.round(n / 1000)}k` : formatRange({ min: n, max: n }));
 
+/** Eén bolletje in de matrix: een project, of één variant van een project waarin nog gekozen moet worden. */
+interface Entry { key: string; id: string; vi?: number; label: string; effort?: Effort; impact?: number; cost?: number }
+
 function Matrix({ nav }: { nav: Nav }) {
   const data = useData();
   const d = useDerived();
@@ -233,67 +237,74 @@ function Matrix({ nav }: { nav: Nav }) {
   const [axis, setAxisState] = useState<Axis>(readAxis);
   const setAxis = (a: Axis) => { setAxisState(a); setPicked(undefined); try { localStorage.setItem(AXIS_KEY, a); } catch { /* niet beschikbaar */ } };
 
-  const all = Object.values(data.projects)
+  const projects = Object.values(data.projects)
     .filter((p) => p.status !== 'klaar' && (!onlyOpen || d.state[p.id] !== 'op_slot'))
-    .sort((a, b) => (b.impact ?? 3) - (a.impact ?? 3) || EFFORTS.indexOf(a.effort ?? 'M') - EFFORTS.indexOf(b.effort ?? 'M') || a.title.localeCompare(b.title, 'nl'));
-  const cost = new Map(all.map((p) => { const r = estimate(p); return [p.id, r ? (r.min + r.max) / 2 : undefined]; }));
-  const items = axis === 'kosten' ? all.filter((p) => cost.get(p.id) != null) : all;
-  const noPrice = axis === 'kosten' ? all.filter((p) => cost.get(p.id) == null) : [];
-  const num = new Map(all.map((p, i) => [p.id, i + 1]));
+    .sort((a, b) => (impactOf(b) ?? 3) - (impactOf(a) ?? 3) || EFFORTS.indexOf(effortOf(a) ?? 'M') - EFFORTS.indexOf(effortOf(b) ?? 'M') || a.title.localeCompare(b.title, 'nl'));
+  const mid = (r?: { min: number; max: number }) => (r ? (r.min + r.max) / 2 : undefined);
+  // nog niet gekozen tussen varianten met een eigen inschatting? Dan krijgt elke variant een eigen bolletje
+  const all: Entry[] = projects.flatMap((p, n) => pendingChoice(p)
+    ? p.variants.map((v, vi) => { const e = variantEstimate(p, v); return { key: `${p.id}:${vi}`, id: p.id, vi, label: `${n + 1}${letter(vi)}`, effort: e.effort, impact: e.impact, cost: mid(e.cost) }; })
+    : [{ key: p.id, id: p.id, label: String(n + 1), effort: effortOf(p), impact: impactOf(p), cost: mid(estimate(p)) }]);
+  const items = axis === 'kosten' ? all.filter((e) => e.cost != null) : all;
+  const noPrice = axis === 'kosten' ? projects.filter((p) => all.some((e) => e.id === p.id && e.cost == null)) : [];
 
   // kosten-as: naar verhouding (logaritmisch), met het middelste bedrag precies in het midden
-  const values = items.map((p) => cost.get(p.id)).filter((v): v is number => v != null).sort((x, y) => x - y);
+  const values = items.map((e) => e.cost).filter((v): v is number => v != null).sort((x, y) => x - y);
   const lo = values[0] ?? 0;
   const hi = values[values.length - 1] ?? 0;
   const median = values.length ? (values.length % 2 ? values[(values.length - 1) / 2] : (values[values.length / 2 - 1] + values[values.length / 2]) / 2) : 0;
   // goedkoop links, duur rechts; nooit precies op de middellijn, zodat elk bolletje duidelijk in één vlak valt
   const L = (n: number) => Math.log(Math.max(1, n));
   const spread = hi > lo;
-  const isRight = (id: string) => {
-    const p = data.projects[id];
-    return axis === 'kosten' ? spread && cost.get(id)! >= median : p.effort === 'L' || p.effort === 'XL';
-  };
+  const isRight = (e: Entry) => (axis === 'kosten' ? spread && e.cost! >= median : e.effort === 'L' || e.effort === 'XL');
   const costX = (v: number) => {
     if (!spread) return 27;
     if (v >= median) return hi > median ? 54 + 38 * ((L(v) - L(median)) / (L(hi) - L(median))) : 54;
     return median > lo ? 8 + 38 * ((L(v) - L(lo)) / (L(median) - L(lo))) : 8;
   };
-  const quadrantOf = (id: string) => {
-    const top = (data.projects[id].impact ?? 3) >= 4;
-    const right = isRight(id);
+  const quadrantOf = (e: Entry) => {
+    const top = (e.impact ?? 3) >= 4;
+    const right = isRight(e);
     return top ? (right ? 'q2' : 'q1') : right ? 'q4' : 'q3';
   };
 
-  const placed: { id: string; x: number; y: number }[] = [];
+  const placed: { e: Entry; x: number; y: number }[] = [];
   if (axis === 'moeite') {
     // elk vakje (moeite × impact) krijgt een klein raster, zodat bolletjes nooit overlappen
-    const cells = new Map<string, string[]>();
-    for (const p of items) {
-      const key = `${p.effort ?? 'M'}-${p.impact ?? 3}`;
-      cells.set(key, [...(cells.get(key) ?? []), p.id]);
+    const cells = new Map<string, Entry[]>();
+    for (const e of items) {
+      const key = `${e.effort ?? 'M'}-${e.impact ?? 3}`;
+      cells.set(key, [...(cells.get(key) ?? []), e]);
     }
-    for (const [key, ids] of cells) {
+    for (const [key, list] of cells) {
       const [effort, impactS] = key.split('-');
       const col = EFFORTS.indexOf(effort as (typeof EFFORTS)[number]);
-      ids.forEach((id, i) => {
+      list.forEach((e, i) => {
         const perRow = 3;
-        const cx = (col + 0.5) / 4 * 100 + ((i % perRow) - (Math.min(ids.length, perRow) - 1) / 2) * 7.5;
-        const cy = impactY(Number(impactS)) + (Math.floor(i / perRow) - (Math.ceil(ids.length / perRow) - 1) / 2) * 9;
-        placed.push({ id, x: cx, y: cy });
+        const cx = (col + 0.5) / 4 * 100 + ((i % perRow) - (Math.min(list.length, perRow) - 1) / 2) * 8.5;
+        const cy = impactY(Number(impactS)) + (Math.floor(i / perRow) - (Math.ceil(list.length / perRow) - 1) / 2) * 9;
+        placed.push({ e, x: cx, y: cy });
       });
     }
   } else {
     // bolletjes die te dicht op elkaar komen, schuiven een rijtje op
     const taken: { x: number; y: number }[] = [];
-    for (const p of [...items].sort((a, b) => cost.get(a.id)! - cost.get(b.id)!)) {
-      const x = costX(cost.get(p.id)!);
-      let y = impactY(p.impact ?? 3);
-      for (let k = 1; taken.some((t) => Math.abs(t.x - x) < 7.5 && Math.abs(t.y - y) < 8) && k < 8; k++) y = impactY(p.impact ?? 3) + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 8.5;
+    for (const e of [...items].sort((a, b) => a.cost! - b.cost!)) {
+      const x = costX(e.cost!);
+      let y = impactY(e.impact ?? 3);
+      for (let k = 1; taken.some((t) => Math.abs(t.x - x) < 8.5 && Math.abs(t.y - y) < 8) && k < 8; k++) y = impactY(e.impact ?? 3) + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 8.5;
       taken.push({ x, y });
-      placed.push({ id: p.id, x, y });
+      placed.push({ e, x, y });
     }
   }
+  // stippellijn tussen de varianten van hetzelfde project
+  const links: { x1: number; y1: number; x2: number; y2: number }[] = [];
+  for (const p of projects) {
+    const pts = placed.filter((q) => q.e.id === p.id && q.e.vi != null).sort((a, b) => a.e.vi! - b.e.vi!);
+    for (let i = 1; i < pts.length; i++) links.push({ x1: pts[i - 1].x, y1: pts[i - 1].y, x2: pts[i].x, y2: pts[i].y });
+  }
   const quads = QUADRANTS[axis];
+  const pickedPos = placed.find((q) => q.e.key === picked);
 
   return (
     <div className="stack" style={{ gap: 12 }}>
@@ -308,25 +319,29 @@ function Matrix({ nav }: { nav: Nav }) {
         <span style={{ position: 'absolute', left: 8, top: '50%', transform: 'rotate(-90deg) translateX(50%)', transformOrigin: 'left top', fontSize: 11, fontWeight: 600, color: 'var(--text-2)' }}>IMPACT</span>
         <div className="matrix">
           {quads.map((q) => <div key={q.key} className={`q ${q.key}`}>{q.name}</div>)}
-          {placed.map(({ id, x, y }) => (
-            <button key={id} className={`mdot${d.state[id] === 'op_slot' ? ' locked' : ''}${picked === id ? ' picked' : ''}`} style={{ left: `${x}%`, top: `${y}%`, transition: 'left 0.5s cubic-bezier(0.32, 0.72, 0, 1), top 0.5s cubic-bezier(0.32, 0.72, 0, 1)' }} aria-label={data.projects[id].title} onClick={(e) => { e.stopPropagation(); setPicked(picked === id ? undefined : id); }}>
-              {num.get(id)}
+          {links.length > 0 && (
+            <svg className="mlinks" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              {links.map((l, i) => <line key={i} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} />)}
+            </svg>
+          )}
+          {placed.map(({ e, x, y }) => (
+            <button key={e.key} className={`mdot${d.state[e.id] === 'op_slot' ? ' locked' : ''}${e.vi != null ? ' variant' : ''}${picked === e.key ? ' picked' : ''}`} style={{ left: `${x}%`, top: `${y}%`, transition: 'left 0.5s cubic-bezier(0.32, 0.72, 0, 1), top 0.5s cubic-bezier(0.32, 0.72, 0, 1)' }} aria-label={data.projects[e.id].title + (e.vi != null ? `, variant ${letter(e.vi)}` : '')} onClick={(ev) => { ev.stopPropagation(); setPicked(picked === e.key ? undefined : e.key); }}>
+              {e.label}
             </button>
           ))}
-          {picked && (() => {
-            const pos = placed.find((q) => q.id === picked);
-            if (!pos) return null;
-            const below = pos.y < 30;
-            const r = estimate(data.projects[picked]);
+          {pickedPos && (() => {
+            const { e, x, y } = pickedPos;
+            const p = data.projects[e.id];
+            const v = e.vi != null ? p.variants[e.vi] : undefined;
             return (
               <button
-                className={`mtip${below ? ' below' : ''}`}
-                style={{ left: `${Math.min(64, Math.max(36, pos.x))}%`, top: `${pos.y}%` }}
-                onClick={(e) => { e.stopPropagation(); nav.openProject(picked); }}
+                className={`mtip${y < 30 ? ' below' : ''}`}
+                style={{ left: `${Math.min(64, Math.max(36, x))}%`, top: `${y}%` }}
+                onClick={(ev) => { ev.stopPropagation(); nav.openProject(e.id); }}
               >
                 <span className="row-main">
-                  <span style={{ fontSize: 14, fontWeight: 600 }}>{data.projects[picked].title}</span>
-                  <span className="row-sub">{axis === 'kosten' && r ? formatRange(r) : STATE_LABEL[d.state[picked]]} · tik om te openen</span>
+                  <span style={{ fontSize: 14, fontWeight: 600 }}>{v ? v.title || `Variant ${letter(e.vi!)}` : p.title}</span>
+                  <span className="row-sub">{v ? `${p.title} · nog kiezen` : axis === 'kosten' && e.cost != null ? formatRange(estimate(p)) : STATE_LABEL[d.state[e.id]]} · tik om te openen</span>
                 </span>
                 <Icon name="chevronRight" size={14} stroke={2.5} />
               </button>
@@ -339,25 +354,30 @@ function Matrix({ nav }: { nav: Nav }) {
       </div>
       <div style={{ display: 'flex', gap: 14, fontSize: 12, color: 'var(--text-2)', padding: '0 4px', flexWrap: 'wrap', alignItems: 'center' }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 10, height: 10, borderRadius: 5, background: 'var(--accent)' }} />Kan nu</span>
+        {links.length > 0 && <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 14, borderTop: '2px dashed var(--accent)' }} />Nog kiezen</span>}
         {!onlyOpen && <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 10, height: 10, borderRadius: 5, border: '2px solid var(--text-3)' }} />Wacht</span>}
         <button className="link-btn" style={{ marginLeft: 'auto' }} onClick={() => { setOnlyOpen(!onlyOpen); setPicked(undefined); }}>{onlyOpen ? 'Toon wachtende' : 'Verberg wachtende'}</button>
       </div>
       {quads.map((q) => {
-        const ids = items.filter((p) => quadrantOf(p.id) === q.key).map((p) => p.id);
-        if (!ids.length) return null;
+        const list = items.filter((e) => quadrantOf(e) === q.key);
+        if (!list.length) return null;
         return (
           <div className="section" key={q.key}>
             <div className="section-head"><span className="section-label">{q.name}</span><span className="section-meta">{q.hint}</span></div>
             <div className="list">
-              {ids.map((id) => (
-                <button key={id} className="row tappable" onClick={() => nav.openProject(id)}>
-                  <span className={`mnum${d.state[id] === 'op_slot' ? ' locked' : ''}`}>{num.get(id)}</span>
-                  <span className="row-main">
-                    <span className="row-title">{data.projects[id].title}</span>
-                    <span className="row-sub">{[STATE_LABEL[d.state[id]], axis === 'kosten' ? formatRange(estimate(data.projects[id])) : `moeite ${data.projects[id].effort ?? '?'}`, `impact ${data.projects[id].impact ?? '?'}/5`].join(' · ')}</span>
-                  </span>
-                </button>
-              ))}
+              {list.map((e) => {
+                const p = data.projects[e.id];
+                const v = e.vi != null ? p.variants[e.vi] : undefined;
+                return (
+                  <button key={e.key} className="row tappable" onClick={() => nav.openProject(e.id)}>
+                    <span className={`mnum${d.state[e.id] === 'op_slot' ? ' locked' : ''}`}>{e.label}</span>
+                    <span className="row-main">
+                      <span className="row-title">{p.title}{v ? <span style={{ fontWeight: 400, color: 'var(--text-2)' }}> · {v.title || `variant ${letter(e.vi!)}`}</span> : null}</span>
+                      <span className="row-sub">{[v ? 'Nog kiezen' : STATE_LABEL[d.state[e.id]], axis === 'kosten' && e.cost != null ? formatRange(v ? variantEstimate(p, v).cost : estimate(p)) : `moeite ${e.effort ?? '?'}`, `impact ${e.impact ?? '?'}/5`].join(' · ')}</span>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         );
@@ -371,7 +391,7 @@ function Matrix({ nav }: { nav: Nav }) {
                 <ProjectIcon p={p} size={30} />
                 <span className="row-main">
                   <span className="row-title">{p.title}</span>
-                  <span className="row-sub">{STATE_LABEL[d.state[p.id]]} · impact {p.impact ?? '?'}/5</span>
+                  <span className="row-sub">{STATE_LABEL[d.state[p.id]]} · impact {impactOf(p) ?? '?'}/5</span>
                 </span>
                 <span style={{ color: 'var(--accent)', fontSize: 14 }}>Prijs toevoegen</span>
               </button>

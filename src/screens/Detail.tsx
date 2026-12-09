@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type TouchEvent } from 'react';
-import { chosenVariant, estimate, formatEuro, formatRange, pointsFor } from '../logic';
+import { chosenVariant, estimate, formatEuro, formatRange, pointsFor, pointsRange } from '../logic';
 import {
-  addQuote, addStep, deleteProject, removeQuote, removeStep, reopenProject, setGoal, startProject, toggleStep, updateProject, useData, useDerived,
+  addQuote, addStep, chooseVariant, deleteProject, removeQuote, removeStep, reopenProject, setGoal, startProject, toggleStep, updateProject, useData, useDerived,
 } from '../store';
 import { ActionSheet, formatDate, Icon, parseEuro, ProjectIcon, STATE_CHIP, STATE_LABEL, SwipeRow, toast, useClosing } from '../ui';
 import type { Nav } from '../App';
@@ -13,6 +13,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
   const p = data.projects[id];
   const { leaving, close } = useClosing(onBack, 230);
   const [menu, setMenu] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const [newStep, setNewStep] = useState('');
   const [addingQuote, setAddingQuote] = useState(false);
   const [qParty, setQParty] = useState('');
@@ -35,6 +36,11 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
   const est = estimate(p);
   const cv = chosenVariant(p);
   const fromVariant = cv && (cv.costMin != null || cv.costMax != null) ? cv : undefined;
+  const pr = pointsRange(p);
+  const pointsText = pr && pr.min !== pr.max ? `+${pr.min}–${pr.max} punten` : `+${pointsFor(p)} punten`;
+  // eerst kiezen welke variant je gaat doen, dan pas starten
+  const needsChoice = p.variants.length >= 2 && !p.chosenVariantId;
+  const start = () => { startProject(id); toast('Project gestart'); };
   const stepsDone = p.steps.filter((s) => s.done).length;
   const waitingOn = p.deps.filter((x) => data.projects[x.id]);
   const blockers = waitingOn.filter((x) => x.kind === 'hard' && data.projects[x.id].status !== 'klaar');
@@ -189,7 +195,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
             <h1 className="detail-title" style={{ margin: 0 }}>{p.title}</h1>
           </div>
           <p className="row-sub" style={{ fontSize: 15, margin: 0 }}>
-            {[p.room, p.doer === 'zelf' ? 'Zelf doen' : p.doer === 'vakman' ? 'Vakman' : '', `+${pointsFor(p)} punten`].filter(Boolean).join(' · ')}
+            {[p.room, p.doer === 'zelf' ? 'Zelf doen' : p.doer === 'vakman' ? 'Vakman' : '', pointsText].filter(Boolean).join(' · ')}
           </p>
           <div className="chips">
             <span className={`chip ${STATE_CHIP[state]}`}>{STATE_LABEL[state]}</span>
@@ -198,7 +204,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
           </div>
         </div>
 
-        {state === 'beschikbaar' && <button className="btn primary" onClick={() => { startProject(id); toast('Project gestart'); }}>Project starten</button>}
+        {state === 'beschikbaar' && <button className="btn primary" onClick={() => (needsChoice ? setChoosing(true) : start())}>Project starten</button>}
         {state === 'bezig' && <button className="btn green" onClick={() => nav.complete(id)}><Icon name="check" size={20} stroke={2.8} />Afronden</button>}
         {state === 'op_slot' && (
           <div className="card status-card wait">
@@ -239,6 +245,16 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
         </div>
       </div>
 
+      {choosing && (
+        <ActionSheet
+          onClose={() => setChoosing(false)}
+          title="Welke variant ga je doen?"
+          actions={[
+            ...p.variants.map((v, i) => ({ label: `${letter(i)} · ${v.title || 'Nog zonder naam'}`, onClick: () => { chooseVariant(id, v.id); startProject(id); toast(`Gestart met variant ${letter(i)}`); } })),
+            { label: 'Later kiezen', onClick: start },
+          ]}
+        />
+      )}
       {menu && (
         <ActionSheet
           onClose={() => setMenu(false)}
