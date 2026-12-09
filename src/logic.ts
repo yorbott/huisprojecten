@@ -424,3 +424,23 @@ export function formatRange(r: Range | undefined): string {
   if (r.min === r.max) return formatEuro(r.min);
   return `${formatEuro(r.min)} – ${num.format(r.max)}`;
 }
+
+/* ---------- Ruimte bij de naam ---------- */
+
+/** Zit de ruimte al in de naam ("Badkamer betegelen")? Dan hoeft hij er niet nog eens bij. */
+export function roomInTitle(p: Pick<Project, 'title' | 'room'>): boolean {
+  const words = (p.room || '').toLowerCase().split(/\s+/).filter((w) => w.length >= 4);
+  if (!words.length) return true;
+  const t = p.title.toLowerCase();
+  return words.some((w) => t.includes(w));
+}
+
+/** De ruimte, maar alleen als die niet al in de naam staat. Voor de grijze regel onder een naam. */
+export function roomOf(p: Pick<Project, 'title' | 'room'>): string {
+  return roomInTitle(p) ? '' : p.room;
+}
+
+/** Naam met ruimte, voor in een zin: "Wrappen (keuken)". */
+export function nameWithRoom(p: Pick<Project, 'title' | 'room'>): string {
+  return roomInTitle(p) ? p.title : `${p.title} (${p.room.toLowerCase()})`;
+}

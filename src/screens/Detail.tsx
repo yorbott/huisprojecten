@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type TouchEvent } from 'react';
-import { chosenVariant, estimate, formatEuro, formatRange, pointsFor, pointsRange } from '../logic';
+import { chosenVariant, estimate, formatEuro, formatRange, nameWithRoom, pointsFor, pointsRange, roomOf } from '../logic';
 import {
   addQuote, addStep, chooseAlternative, chooseVariant, deleteProject, removeQuote, removeStep, reopenProject, setGoal, startProject, toggleStep, updateProject, useData, useDerived,
 } from '../store';
@@ -99,7 +99,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
       <span style={{ opacity: dashed ? 0.6 : 1, display: 'flex' }}><ProjectIcon p={data.projects[depId]} size={30} state={d.state[depId]} /></span>
       <span className="row-main">
         <span style={{ fontSize: 15 }}>{data.projects[depId].title}</span>
-        <span className="row-sub">{sub}</span>
+        <span className="row-sub">{[roomOf(data.projects[depId]), sub].filter(Boolean).join(' · ')}</span>
       </span>
       <span className="chev"><Icon name="chevronRight" size={14} stroke={2.5} /></span>
     </button>
@@ -225,7 +225,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
           <div className="card status-card wait">
             {altGroup && altChosen && altChosen !== id ? (
               <div className="status-title" style={{ justifyContent: 'space-between' }}>
-                <span>Afgevallen · je koos {data.projects[altChosen].title}</span>
+                <span>Afgevallen · je koos {nameWithRoom(data.projects[altChosen])}</span>
                 <button className="link-btn" style={{ fontSize: 14, fontWeight: 600 }} onClick={() => { chooseAlternative(id, id); toast('Toch dit gekozen'); }}>Toch dit kiezen</button>
               </div>
             ) : (
@@ -259,7 +259,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
                       <ProjectIcon p={mp} size={30} state={d.state[m]} />
                       <span className="row-main">
                         <span style={{ fontSize: 15, fontWeight: isMe ? 600 : 400 }}>{mp.title}{isMe ? ' (dit project)' : ''}</span>
-                        <span className="row-sub">{altChosen === m ? 'Gekozen' : altChosen ? 'Afgevallen' : `${STATE_LABEL[d.state[m]]} · nog niet gekozen`}</span>
+                        <span className="row-sub">{roomOf(mp) && mp.room !== p.room ? `${mp.room} · ` : ''}{altChosen === m ? 'Gekozen' : altChosen ? 'Afgevallen' : `${STATE_LABEL[d.state[m]]} · nog niet gekozen`}</span>
                       </span>
                       {altChosen === m && <span style={{ color: 'var(--green)' }}><Icon name="check" size={18} stroke={3} /></span>}
                       {!isMe && <span className="chev"><Icon name="chevronRight" size={14} stroke={2.5} /></span>}

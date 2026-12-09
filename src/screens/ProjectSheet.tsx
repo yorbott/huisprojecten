@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { derive, formatRange } from '../logic';
+import { derive, formatRange, nameWithRoom } from '../logic';
 import { altMembers, altRoot, canBeAlternative, canDependOn, createProject, DEFAULT_ROOMS, getData, setAlternative, updateProject, useData } from '../store';
 import { useExperimental } from '../flags';
 import type { Dep, Doer, Effort, Project } from '../types';
@@ -70,7 +70,7 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
     const tmp: Project = { ...(existing ?? { id: tmpId, quotes: [], steps: [], notes: '', createdAt: 0, updatedAt: 0, status: 'open' as const }), id: tmpId, title: title || 'Dit project', room, deps } as Project;
     const d = derive({ ...base, projects: { ...base.projects, [tmpId]: tmp } });
     const t = d.trajecten.find((x) => x.id === d.trajectOf[tmpId]);
-    const blockers = deps.filter((x) => x.kind === 'hard' && base.projects[x.id]?.status !== 'klaar').map((x) => base.projects[x.id]?.title).filter(Boolean);
+    const blockers = deps.filter((x) => x.kind === 'hard' && base.projects[x.id]?.status !== 'klaar').map((x) => base.projects[x.id] && nameWithRoom(base.projects[x.id])).filter(Boolean);
     return { step: d.depth[tmpId], name: t?.name, blockers };
   }, [deps, room, title, data]);
 
@@ -148,7 +148,7 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
                   return (
                     <div key={x.id} className="stack" style={{ gap: 8, paddingBottom: 12, borderBottom: '1px solid var(--sep)' }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                        <span style={{ fontSize: 15, fontWeight: 600 }}>{dp.title}</span>
+                        <span style={{ fontSize: 15, fontWeight: 600 }}>{nameWithRoom(dp)}</span>
                         <button className="del-btn" aria-label={`${dp.title} weghalen`} onClick={() => setDeps(deps.filter((y) => y.id !== x.id))}><Icon name="close" size={18} /></button>
                       </div>
                       <div className="segmented">
@@ -215,7 +215,7 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                         <span className="or-pill">OF</span>
                         <span style={{ flex: 1, fontSize: 15 }}>
-                          Alternatief voor <b>{data.projects[altOf].title}</b>
+                          Alternatief voor <b>{nameWithRoom(data.projects[altOf])}</b>
                           {(() => { const others = altMembers(altOf).filter((m) => m !== altOf && m !== editId); return others.length ? <span className="row-sub"> en {others.map((m) => data.projects[m].title).join(', ')}</span> : null; })()}
                         </span>
                         <button className="del-btn" aria-label="Geen alternatief meer" onClick={() => setAltOf(undefined)}><Icon name="close" size={18} /></button>

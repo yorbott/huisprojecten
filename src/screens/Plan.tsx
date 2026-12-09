@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { effortOf, estimate, formatRange, impactOf, pendingChoice, variantEstimate, type Derived, type Traject } from '../logic';
+import { effortOf, estimate, formatRange, impactOf, nameWithRoom, pendingChoice, roomOf, variantEstimate, type Derived, type Traject } from '../logic';
 import { setHideDone, useData, useDerived, useHideDone } from '../store';
 import type { AppData, Effort } from '../types';
 import { letter } from './Variants';
@@ -13,23 +13,24 @@ export function subFor(id: string, data: AppData, d: Derived): string {
   const s = d.state[id];
   const group = d.alt.members[d.alt.rootOf[id]];
   const chosen = d.alt.chosen[d.alt.rootOf[id]];
-  if (s === 'afgevallen') return group && chosen && chosen !== id ? `Afgevallen · je koos ${data.projects[chosen].title}` : 'Afgevallen · hoort bij een keuze die je niet maakte';
-  if (s === 'beschikbaar' && group && !chosen) return `Kan nu · of ${group.filter((m) => m !== id).map((m) => data.projects[m].title).join(' of ')}`;
+  if (s === 'afgevallen') return group && chosen && chosen !== id ? `Afgevallen · je koos ${nameWithRoom(data.projects[chosen])}` : 'Afgevallen · hoort bij een keuze die je niet maakte';
+  if (s === 'beschikbaar' && group && !chosen) return `Kan nu · of ${group.filter((m) => m !== id).map((m) => nameWithRoom(data.projects[m])).join(' of ')}`;
   if (s === 'klaar') return ['Klaar', p.actualCost != null ? formatRange({ min: p.actualCost, max: p.actualCost }) : ''].filter(Boolean).join(' · ');
   if (s === 'op_slot') {
     const waiting = p.deps.filter((x) => x.kind === 'hard' && data.projects[x.id] && data.projects[x.id].status !== 'klaar');
-    return `Wacht op ${waiting.map((x) => data.projects[x.id].title).join(' en ')}`;
+    return `Wacht op ${waiting.map((x) => nameWithRoom(data.projects[x.id])).join(' en ')}`;
   }
   if (s === 'bezig') {
     const done = p.steps.filter((x) => x.done).length;
     return p.steps.length ? `Bezig · ${done} van ${p.steps.length} stappen` : 'Bezig';
   }
   const softOpen = p.deps.filter((x) => x.kind === 'soft' && data.projects[x.id] && data.projects[x.id].status !== 'klaar');
-  if (softOpen.length) return `Kan nu · liefst na ${softOpen.map((x) => data.projects[x.id].title).join(' en ')}`;
+  if (softOpen.length) return `Kan nu · liefst na ${softOpen.map((x) => nameWithRoom(data.projects[x.id])).join(' en ')}`;
   return [STATE_LABEL[s], formatRange(estimate(p))].filter(Boolean).join(' · ');
 }
 
-export function Row({ id, nav }: { id: string; nav: Nav }) {
+/** Projectregel. `showRoom`: zet de ruimte erbij als die niet uit de naam of de lijst blijkt. */
+export function Row({ id, nav, showRoom = true }: { id: string; nav: Nav; showRoom?: boolean }) {
   const data = useData();
   const d = useDerived();
   const p = data.projects[id];
@@ -38,7 +39,7 @@ export function Row({ id, nav }: { id: string; nav: Nav }) {
       <ProjectIcon p={p} size={32} state={d.state[id]} />
       <span className="row-main">
         <span className="row-title" style={{ color: d.state[id] === 'klaar' ? 'var(--text-2)' : undefined }}>{p.title}</span>
-        <span className="row-sub">{subFor(id, data, d)}</span>
+        <span className="row-sub">{[showRoom ? roomOf(p) : '', subFor(id, data, d)].filter(Boolean).join(' · ')}</span>
       </span>
     </button>
   );
@@ -88,7 +89,7 @@ function RouteCard({ nav }: { nav: Nav }) {
       <div className="route-head">
         <span className="route-flag"><Icon name="flag" size={18} stroke={2.2} /></span>
         <span className="row-main">
-          <span className="row-sub" style={{ fontSize: 13 }}>Jouw doel</span>
+          <span className="row-sub" style={{ fontSize: 13 }}>{['Jouw doel', roomOf(goal)].filter(Boolean).join(' · ')}</span>
           <span style={{ fontSize: 17, fontWeight: 600 }}>{goal.title}</span>
         </span>
         <span style={{ textAlign: 'right', display: 'flex', flexDirection: 'column' }}>
@@ -110,7 +111,7 @@ function RouteCard({ nav }: { nav: Nav }) {
                 <span className="row-main">
                   <span className="tl-title">{data.projects[id].title}</span>
                   <span className="row-sub">
-                    {isNext ? (st === 'bezig' ? 'Bezig · hier werk je nu aan' : 'Kan nu · je volgende stap') : isGoal && st !== 'klaar' ? `${STATE_LABEL[st]} · je doel` : STATE_LABEL[st]}
+                    {roomOf(data.projects[id]) && `${roomOf(data.projects[id])} · `}{isNext ? (st === 'bezig' ? 'Bezig · hier werk je nu aan' : 'Kan nu · je volgende stap') : isGoal && st !== 'klaar' ? `${STATE_LABEL[st]} · je doel` : STATE_LABEL[st]}
                   </span>
                 </span>
                 {isNext && <span className="tl-badge">Volgende</span>}
@@ -132,12 +133,14 @@ function TrajectCard({ t, nav }: { t: Traject; nav: Nav }) {
   const [open, setOpen] = useState(false);
   const complete = t.done === t.ids.length;
   const next = t.ids.find((i) => d.state[i] === 'bezig') ?? t.ids.find((i) => d.state[i] === 'beschikbaar');
+  // ruimte alleen noemen als die afwijkt van waar het traject naar heet
+  const inTraject = (i: string) => (t.name.startsWith(data.projects[i].room) ? data.projects[i].title : nameWithRoom(data.projects[i]));
   // staat de volgende stap bij een keuzepunt waarin nog niet gekozen is? Dan is de volgende stap: kiezen
   const choice = next && d.state[next] === 'beschikbaar' && d.alt.members[d.alt.rootOf[next]] && !d.alt.chosen[d.alt.rootOf[next]]
     ? d.alt.members[d.alt.rootOf[next]].filter((m) => d.state[m] === 'beschikbaar') : undefined;
   const nextText = choice && choice.length > 1
-    ? `Kies: ${choice.map((m) => data.projects[m].title).join(' of ')}`
-    : next ? `${d.state[next] === 'bezig' ? 'Bezig' : 'Kan nu'}: ${data.projects[next].title}` : 'Wacht op een ander project';
+    ? `Kies: ${choice.map((m) => inTraject(m)).join(' of ')}`
+    : next ? `${d.state[next] === 'bezig' ? 'Bezig' : 'Kan nu'}: ${inTraject(next)}` : 'Wacht op een ander project';
   // een afgerond traject is alleen zichtbaar als het filter uit staat; dan alles tonen
   const shown = hide && !complete ? t.ids.filter((i) => data.projects[i].status !== 'klaar') : t.ids;
   return (
@@ -303,6 +306,7 @@ function TrajectTree({ t, nav }: { t: Traject; nav: Nav }) {
             return (
               <button key={id} className={`tree-node ${st}${chosen ? ' chosen' : ''}`} style={{ left: X(id) - NODE_W / 2, top: top(rowOf[id]), width: NODE_W, height: NODE_H }} onClick={() => nav.openProject(id)} aria-label={`${p.title}, ${STATE_LABEL[st]}`}>
                 <ProjectIcon p={p} size={30} state={st} />
+                {roomOf(p) && !t.name.startsWith(p.room) && <span className="room">{p.room}</span>}
                 <span className="t">{p.title}</span>
               </button>
             );
@@ -515,7 +519,7 @@ function Matrix({ nav }: { nav: Nav }) {
               >
                 <span className="row-main">
                   <span style={{ fontSize: 14, fontWeight: 600 }}>{v ? v.title || `Variant ${letter(e.vi!)}` : p.title}</span>
-                  <span className="row-sub">{v ? `${p.title} · nog kiezen` : axis === 'kosten' && e.cost != null ? formatRange(estimate(p)) : STATE_LABEL[d.state[e.id]]} · tik om te openen</span>
+                  <span className="row-sub">{v ? `${nameWithRoom(p)} · nog kiezen` : [roomOf(p), axis === 'kosten' && e.cost != null ? formatRange(estimate(p)) : STATE_LABEL[d.state[e.id]]].filter(Boolean).join(' · ')} · tik om te openen</span>
                 </span>
                 <Icon name="chevronRight" size={14} stroke={2.5} />
               </button>
@@ -547,7 +551,7 @@ function Matrix({ nav }: { nav: Nav }) {
                     <span className={`mnum${d.state[e.id] === 'op_slot' ? ' locked' : ''}`}>{e.label}</span>
                     <span className="row-main">
                       <span className="row-title">{p.title}{v ? <span style={{ fontWeight: 400, color: 'var(--text-2)' }}> · {v.title || `variant ${letter(e.vi!)}`}</span> : null}</span>
-                      <span className="row-sub">{[v ? 'Nog kiezen' : STATE_LABEL[d.state[e.id]], axis === 'kosten' && e.cost != null ? formatRange(v ? variantEstimate(p, v).cost : estimate(p)) : `moeite ${e.effort ?? '?'}`, `impact ${e.impact ?? '?'}/5`].join(' · ')}</span>
+                      <span className="row-sub">{[roomOf(p), v ? 'Nog kiezen' : STATE_LABEL[d.state[e.id]], axis === 'kosten' && e.cost != null ? formatRange(v ? variantEstimate(p, v).cost : estimate(p)) : `moeite ${e.effort ?? '?'}`, `impact ${e.impact ?? '?'}/5`].join(' · ')}</span>
                     </span>
                   </button>
                 );
@@ -565,7 +569,7 @@ function Matrix({ nav }: { nav: Nav }) {
                 <ProjectIcon p={p} size={30} />
                 <span className="row-main">
                   <span className="row-title">{p.title}</span>
-                  <span className="row-sub">{STATE_LABEL[d.state[p.id]]} · impact {impactOf(p) ?? '?'}/5</span>
+                  <span className="row-sub">{[roomOf(p), STATE_LABEL[d.state[p.id]], `impact ${impactOf(p) ?? '?'}/5`].filter(Boolean).join(' · ')}</span>
                 </span>
                 <span style={{ color: 'var(--accent)', fontSize: 14 }}>Prijs toevoegen</span>
               </button>
@@ -619,7 +623,7 @@ export function RuimtesScreen({ nav }: { nav: Nav }) {
                 <span className="section-label">{r}</span>
                 <span className="section-meta">{done} van {all.length} klaar</span>
               </div>
-              <div className="list">{ids.map((id) => <Row key={id} id={id} nav={nav} />)}</div>
+              <div className="list">{ids.map((id) => <Row key={id} id={id} nav={nav} showRoom={false} />)}</div>
             </div>
           );
         })}

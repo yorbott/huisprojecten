@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { bestScore, estimate, formatRange, type Derived } from '../logic';
+import { bestScore, estimate, formatRange, nameWithRoom, roomOf, type Derived } from '../logic';
 import { dismissUnlock, replaceAll, useData, useDerived } from '../store';
 import { sampleData } from '../sample';
 import type { Project } from '../types';
@@ -84,7 +84,7 @@ export function NuScreen({ nav }: { nav: Nav }) {
               <span className="round"><Icon name="unlock" size={16} stroke={2.2} /></span>
               <button className="row-main" style={{ background: 'none', border: 0, padding: 0, textAlign: 'left', color: 'inherit', cursor: 'pointer' }} onClick={() => nav.openProject(unlockTitles[0].id)}>
                 <span style={{ fontSize: 15, fontWeight: 600 }}>Je kunt nu beginnen aan</span>
-                <span style={{ fontSize: 13 }}>{unlockTitles.map((p) => p.title).join(' en ')}</span>
+                <span style={{ fontSize: 13 }}>{unlockTitles.map((p) => nameWithRoom(p)).join(' en ')}</span>
               </button>
               <button className="del-btn" aria-label="Melding sluiten" onClick={dismissUnlock} style={{ color: 'inherit' }}><Icon name="close" size={16} /></button>
             </div>
@@ -103,7 +103,7 @@ export function NuScreen({ nav }: { nav: Nav }) {
                         <span className="row-main">
                           <span className="title">{p.title}</span>
                           <span className="row-sub" style={{ fontSize: 13 }}>
-                            {p.steps.length ? `${done} van ${p.steps.length} stappen gedaan` : p.room}
+                            {[roomOf(p), p.steps.length ? `${done} van ${p.steps.length} stappen gedaan` : ''].filter(Boolean).join(' · ') || p.room}
                           </span>
                         </span>
                         <span className="chev"><Icon name="chevronRight" size={16} stroke={2.5} /></span>

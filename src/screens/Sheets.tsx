@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { EFFORT_POINTS, estimate, formatEuro, formatRange, levelFor, levelThreshold, pointsFor, type LevelInfo } from '../logic';
+import { EFFORT_POINTS, estimate, formatEuro, formatRange, levelFor, levelThreshold, nameWithRoom, pointsFor, roomOf, type LevelInfo } from '../logic';
 import { emptyData, exportJson, importJson, reopenProject, replaceAll, updateProject, useData, useDerived, type CompletionResult } from '../store';
 import { sampleData } from '../sample';
 import { EFFORT_HINT, formatDate, Icon, parseEuro, ProjectIcon, Sheet, toast } from '../ui';
@@ -90,7 +90,7 @@ export function CompletionSheet({ id, result, nav, onClose }: { id: string; resu
         <div className="sheet-body" style={{ paddingTop: 20 }}>
           <div className="celebrate">
             <div className="big-check"><Icon name="check" size={38} stroke={3} /></div>
-            <h1 style={{ margin: '4px 0 0', fontSize: 26, fontWeight: 700, letterSpacing: -0.3 }}>{p.title} is klaar</h1>
+            <h1 style={{ margin: '4px 0 0', fontSize: 26, fontWeight: 700, letterSpacing: -0.3 }}>{nameWithRoom(p)} is klaar</h1>
             {traject && <span className="row-sub" style={{ fontSize: 15 }}>{traject.name} · stap {d.depth[id]} van {traject.steps} afgerond</span>}
           </div>
 
@@ -122,7 +122,7 @@ export function CompletionSheet({ id, result, nav, onClose }: { id: string; resu
                       <ProjectIcon p={up} size={32} />
                       <span className="row-main">
                         <span className="row-title">{up.title}</span>
-                        <span className="row-sub">{data.goalId === u ? 'Dit is je doel!' : onRoute ? 'Op weg naar je doel' : [up.effort ? `Moeite ${up.effort}` : '', formatRange(estimate(up))].filter(Boolean).join(' · ')}</span>
+                        <span className="row-sub">{roomOf(up) && `${roomOf(up)} · `}{data.goalId === u ? 'Dit is je doel!' : onRoute ? 'Op weg naar je doel' : [up.effort ? `Moeite ${up.effort}` : '', formatRange(estimate(up))].filter(Boolean).join(' · ')}</span>
                       </span>
                     </button>
                   );
@@ -284,7 +284,7 @@ export function LevelSheet({ onClose }: { onClose: () => void }) {
                       <ProjectIcon p={p} size={30} />
                       <span className="row-main">
                         <span style={{ fontSize: 15 }}>{p.title}</span>
-                        {p.completedAt && <span className="row-sub">{formatDate(p.completedAt)}</span>}
+                        {(roomOf(p) || p.completedAt) && <span className="row-sub">{[roomOf(p), p.completedAt ? formatDate(p.completedAt) : ''].filter(Boolean).join(' · ')}</span>}
                       </span>
                       <span style={{ fontWeight: 600, color: 'var(--orange-text)' }}>+{pointsFor(p)}</span>
                     </div>
