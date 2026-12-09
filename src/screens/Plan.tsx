@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { effortOf, estimate, formatRange, impactOf, pendingChoice, variantEstimate, type Derived, type Traject } from '../logic';
 import { setHideDone, useData, useDerived, useHideDone } from '../store';
 import type { AppData, Effort } from '../types';
@@ -160,76 +160,143 @@ function TrajectCard({ t, nav }: { t: Traject; nav: Nav }) {
 
 /* ---------- Experimenteel: traject als vertakkende boom ---------- */
 
-const NODE_W = 108;
-const NODE_H = 96;
-const GAP_X = 14;
-const GAP_Y = 34;
+const NODE_W = 100;
+const NODE_H = 88;
+const GAP_X = 16;
+const ALT_GAP = 44; // ruimte tussen alternatieven, voor het OF-label
+const GAP_Y = 44;
+const LANE_W = 12; // doorgaande lijn die een rij overslaat
 
-/** Het traject als boom: elke stap een rij, lijnen van wat eerst moet naar wat erop volgt. */
+interface TreeItem { key: string; id?: string; w: number }
+
+/**
+ * Het traject als boom: elke stap een rij, lijnen van wat eerst moet naar wat erop volgt.
+ * Lijnen die een rij overslaan krijgen een eigen baan, zodat ze nooit achter een kaart verdwijnen.
+ */
 function TrajectTree({ t, nav }: { t: Traject; nav: Nav }) {
   const data = useData();
   const d = useDerived();
   const ids = t.all;
   const inT = new Set(ids);
   const groupOf = (id: string) => (d.alt.members[d.alt.rootOf[id]] ? d.alt.rootOf[id] : id);
+  const memberIndex = (id: string) => d.alt.members[groupOf(id)]?.indexOf(id) ?? 0;
 
-  // rijen per stap; binnen een rij staan alternatieven naast elkaar en volgt de volgorde de rij erboven
-  const levels = new Map<number, string[]>();
-  for (const id of ids) levels.set(d.depth[id], [...(levels.get(d.depth[id]) ?? []), id]);
-  const rows = [...levels.keys()].sort((a, b) => a - b).map((k) => levels.get(k)!);
-  const xOf: Record<string, number> = {};
-  const ordered: string[][] = [];
+  const depthKeys = [...new Set(ids.map((i) => d.depth[i]))].sort((x, y) => x - y);
+  const rowOf: Record<string, number> = {};
+  for (const id of ids) rowOf[id] = depthKeys.indexOf(d.depth[id]);
+  const rows: TreeItem[][] = depthKeys.map(() => []);
+  for (const id of ids) rows[rowOf[id]].push({ key: id, id, w: NODE_W });
+
+  const edges = ids.flatMap((id) => data.projects[id].deps.filter((x) => inT.has(x.id) && rowOf[x.id] < rowOf[id]).map((x) => ({ from: x.id, to: id, soft: x.kind === 'soft' })));
+  // elke lijn als ketting van rij naar rij, met een tussenpunt in elke overgeslagen rij
+  const chains = edges.map((e, i) => {
+    const chain = [e.from];
+    for (let r = rowOf[e.from] + 1; r < rowOf[e.to]; r++) { const k = `~${i}~${r}`; rows[r].push({ key: k, w: LANE_W }); chain.push(k); }
+    chain.push(e.to);
+    return chain;
+  });
+  const parentsOf: Record<string, string[]> = {};
+  for (const c of chains) for (let i = 1; i < c.length; i++) (parentsOf[c[i]] ??= []).push(c[i - 1]);
+
+  // volgorde en plek per rij: zo dicht mogelijk onder wat ervoor moet, alternatieven naast elkaar
+  const cx: Record<string, number> = {};
+  const ordered: TreeItem[][] = [];
+  const gapBetween = (a: TreeItem, b: TreeItem) => (a.id && b.id && groupOf(a.id) === groupOf(b.id) && d.alt.members[groupOf(a.id)] ? ALT_GAP : a.id && b.id ? GAP_X : GAP_X / 2);
   for (const row of rows) {
-    const units = new Map<string, string[]>();
-    for (const id of row) units.set(groupOf(id), [...(units.get(groupOf(id)) ?? []), id]);
-    const score = (list: string[]) => {
-      const parents = list.flatMap((id) => data.projects[id].deps.map((x) => x.id)).filter((x) => xOf[x] != null);
-      return parents.length ? parents.reduce((s, x) => s + xOf[x], 0) / parents.length : Infinity;
-    };
-    const sorted = [...units.values()]
-      .map((list) => list.sort((a, b) => (d.alt.members[groupOf(a)]?.indexOf(a) ?? 0) - (d.alt.members[groupOf(b)]?.indexOf(b) ?? 0)))
-      .sort((a, b) => score(a) - score(b) || data.projects[a[0]].title.localeCompare(data.projects[b[0]].title, 'nl'))
-      .flat();
-    sorted.forEach((id, i) => { xOf[id] = i - (sorted.length - 1) / 2; });
-    ordered.push(sorted);
+    const target = (it: TreeItem) => { const ps = (parentsOf[it.key] ?? []).filter((k) => cx[k] != null); return ps.length ? ps.reduce((sum, k) => sum + cx[k], 0) / ps.length : undefined; };
+    const units = new Map<string, TreeItem[]>();
+    for (const it of row) { const g = it.id ? groupOf(it.id) : it.key; units.set(g, [...(units.get(g) ?? []), it]); }
+    const list = [...units.values()]
+      .map((u) => u.sort((x, y) => memberIndex(x.id!) - memberIndex(y.id!)))
+      .map((u) => { const ts = u.map(target).filter((v): v is number => v != null); return { u, score: ts.length ? ts.reduce((s2, v) => s2 + v, 0) / ts.length : Infinity }; })
+      .sort((x, y) => x.score - y.score || (x.u[0].id && y.u[0].id ? data.projects[x.u[0].id].title.localeCompare(data.projects[y.u[0].id].title, 'nl') : 0))
+      .flatMap((x) => x.u);
+    // eerst netjes aaneen, daarna naar de gewenste plek schuiven zonder te overlappen
+    const pos: number[] = [];
+    list.forEach((it, i) => { pos[i] = i === 0 ? 0 : pos[i - 1] + (list[i - 1].w + it.w) / 2 + gapBetween(list[i - 1], it); });
+    const mid = (pos[0] + pos[pos.length - 1]) / 2;
+    for (let i = 0; i < pos.length; i++) pos[i] -= mid;
+    const targets = list.map(target);
+    if (targets.some((v) => v != null)) {
+      for (let i = 0; i < pos.length; i++) if (targets[i] != null) pos[i] = targets[i]!;
+      for (let i = 1; i < pos.length; i++) pos[i] = Math.max(pos[i], pos[i - 1] + (list[i - 1].w + list[i].w) / 2 + gapBetween(list[i - 1], list[i]));
+      const off = targets.map((v, i) => (v == null ? undefined : v - pos[i])).filter((v): v is number => v != null);
+      const shift = off.reduce((s2, v) => s2 + v, 0) / off.length;
+      for (let i = 0; i < pos.length; i++) pos[i] += shift;
+    }
+    list.forEach((it, i) => { cx[it.key] = pos[i]; });
+    ordered.push(list);
   }
-  const widest = Math.max(...ordered.map((r) => r.length));
-  const width = widest * NODE_W + (widest - 1) * GAP_X;
-  const height = ordered.length * NODE_H + (ordered.length - 1) * GAP_Y;
-  const pos: Record<string, { x: number; y: number }> = {};
-  ordered.forEach((row, r) => row.forEach((id) => {
-    pos[id] = { x: width / 2 + xOf[id] * (NODE_W + GAP_X), y: r * (NODE_H + GAP_Y) };
-  }));
+  const minX = Math.min(...ordered.flat().map((it) => cx[it.key] - it.w / 2));
+  const maxX = Math.max(...ordered.flat().map((it) => cx[it.key] + it.w / 2));
+  const width = Math.ceil(maxX - minX);
+  const height = rows.length * NODE_H + (rows.length - 1) * GAP_Y;
+  const X = (k: string) => cx[k] - minX;
+  const top = (r: number) => r * (NODE_H + GAP_Y);
 
-  const edges = ids.flatMap((id) => data.projects[id].deps.filter((x) => inT.has(x.id) && pos[x.id]).map((x) => ({ from: x.id, to: id, soft: x.kind === 'soft' })));
-  const orPills: { x: number; y: number; key: string }[] = [];
-  for (const row of ordered) for (let i = 1; i < row.length; i++) {
-    const a = row[i - 1], b = row[i];
-    if (groupOf(a) === groupOf(b) && d.alt.members[groupOf(a)]) orPills.push({ key: `${a}-${b}`, x: (pos[a].x + pos[b].x) / 2, y: pos[a].y + NODE_H / 2 });
+  // aansluitpunten: meerdere lijnen naast elkaar op de kaart, op volgorde van waar ze vandaan komen
+  const portIn: Record<string, number> = {};
+  const portOut: Record<string, number> = {};
+  const spread = (n: number, i: number) => (n < 2 ? 0 : (i - (n - 1) / 2) * Math.min(18, (NODE_W - 44) / (n - 1)));
+  for (const id of ids) {
+    const inc = chains.map((c, i) => ({ c, i })).filter(({ c }) => c[c.length - 1] === id).sort((a2, b2) => X(a2.c[a2.c.length - 2]) - X(b2.c[b2.c.length - 2]));
+    inc.forEach(({ i }, k) => { portIn[i] = X(id) + spread(inc.length, k); });
+    const out = chains.map((c, i) => ({ c, i })).filter(({ c }) => c[0] === id).sort((a2, b2) => X(a2.c[1]) - X(b2.c[1]));
+    out.forEach(({ i }, k) => { portOut[i] = X(id) + spread(out.length, k); });
   }
-  const hasAlt = orPills.length > 0;
+  const pathFor = (c: string[], i: number) => {
+    let x = portOut[i];
+    let y = top(rowOf[c[0]]) + NODE_H;
+    let dPath = `M${x},${y}`;
+    for (let k = 1; k < c.length; k++) {
+      const last = k === c.length - 1;
+      const r = rowOf[c[0]] + k;
+      const nx = last ? portIn[i] : X(c[k]);
+      const ny = top(r);
+      const my = (y + ny) / 2;
+      dPath += ` C${x},${my} ${nx},${my} ${nx},${ny}`;
+      x = nx;
+      y = ny;
+      if (!last) { y = ny + NODE_H; dPath += ` L${x},${y}`; }
+    }
+    return dPath;
+  };
+
+  const orPills: { key: string; x: number; y: number; x1: number; x2: number }[] = [];
+  ordered.forEach((row, r) => {
+    const nodes = row.filter((it) => it.id);
+    for (let i = 1; i < nodes.length; i++) {
+      const a = nodes[i - 1].id!, b = nodes[i].id!;
+      if (groupOf(a) !== groupOf(b) || !d.alt.members[groupOf(a)]) continue;
+      const x1 = X(a) + NODE_W / 2, x2 = X(b) - NODE_W / 2;
+      orPills.push({ key: `${a}-${b}`, x: (x1 + x2) / 2, y: top(r) + NODE_H / 2, x1, x2 });
+    }
+  });
   const hasGone = ids.some((i) => d.state[i] === 'afgevallen');
+  // breder dan het scherm? Begin dan in het midden, je kunt opzij vegen
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { const el = scrollRef.current; if (el) el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2; }, [width]);
 
   return (
     <div style={{ padding: '4px 12px 10px' }}>
-      <div className="tree-scroll">
+      <div className="tree-scroll" ref={scrollRef}>
         <div className="tree" style={{ width, height }}>
-          <svg width={width} height={height} aria-hidden="true">
-            {edges.map((e) => {
-              const a = pos[e.from], b = pos[e.to];
-              const y1 = a.y + NODE_H, y2 = b.y, my = (y1 + y2) / 2;
+          <svg className="tree-lines" width={width} height={height} aria-hidden="true">
+            {chains.map((c, i) => {
+              const e = edges[i];
               const gone = d.state[e.from] === 'afgevallen' || d.state[e.to] === 'afgevallen';
               const done = !gone && d.state[e.from] === 'klaar';
-              return <path key={`${e.from}>${e.to}`} className={`tree-edge${e.soft ? ' soft' : ''}${gone ? ' gone' : done ? ' done' : ''}`} d={`M${a.x},${y1} C${a.x},${my} ${b.x},${my} ${b.x},${y2}`} />;
+              return <path key={`${e.from}>${e.to}`} className={`tree-edge${e.soft ? ' soft' : ''}${gone ? ' gone' : done ? ' done' : ''}`} d={pathFor(c, i)} />;
             })}
+            {orPills.map((o) => <line key={o.key} className="tree-or-line" x1={o.x1} y1={o.y} x2={o.x2} y2={o.y} />)}
           </svg>
           {ids.map((id) => {
             const p = data.projects[id];
             const st = d.state[id];
             const chosen = d.alt.chosen[d.alt.rootOf[id]] === id && !!d.alt.members[d.alt.rootOf[id]] && st !== 'klaar';
             return (
-              <button key={id} className={`tree-node ${st}${chosen ? ' chosen' : ''}`} style={{ left: pos[id].x - NODE_W / 2, top: pos[id].y, width: NODE_W, height: NODE_H }} onClick={() => nav.openProject(id)} aria-label={`${p.title}, ${STATE_LABEL[st]}`}>
-                <ProjectIcon p={p} size={28} state={st} />
+              <button key={id} className={`tree-node ${st}${chosen ? ' chosen' : ''}`} style={{ left: X(id) - NODE_W / 2, top: top(rowOf[id]), width: NODE_W, height: NODE_H }} onClick={() => nav.openProject(id)} aria-label={`${p.title}, ${STATE_LABEL[st]}`}>
+                <ProjectIcon p={p} size={30} state={st} />
                 <span className="t">{p.title}</span>
               </button>
             );
@@ -239,8 +306,8 @@ function TrajectTree({ t, nav }: { t: Traject; nav: Nav }) {
       </div>
       <div className="tree-legend">
         <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 12, height: 12, borderRadius: 4, boxShadow: 'inset 0 0 0 1.5px var(--accent)' }} />Kan nu</span>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 14, borderTop: '2px dashed var(--text-3)' }} />Liefst eerst</span>
-        {hasAlt && <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span className="or-pill" style={{ fontSize: 9, padding: '1px 5px' }}>OF</span>Kies er één</span>}
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><svg width="18" height="4" aria-hidden="true"><line x1="1" y1="2" x2="17" y2="2" stroke="var(--text-2)" strokeWidth="2" strokeDasharray="3 3" strokeLinecap="round" /></svg>Liefst eerst</span>
+        {orPills.length > 0 && <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span className="or-pill" style={{ fontSize: 9, padding: '1px 5px' }}>OF</span>Kies er één</span>}
         {hasGone && <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 12, height: 12, borderRadius: 4, boxShadow: 'inset 0 0 0 1.5px var(--sep)', opacity: 0.6 }} />Afgevallen</span>}
       </div>
     </div>

@@ -254,7 +254,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
                 const isMe = m === id;
                 return (
                   <Fragment key={m}>
-                    {i > 0 && <div style={{ display: 'flex', justifyContent: 'center', margin: '-2px 0' }}><span className="or-pill">OF</span></div>}
+                    {i > 0 && <div className="alt-or"><span className="or-pill">OF</span></div>}
                     <button className={`row${isMe ? '' : ' tappable'}${d.state[m] === 'afgevallen' ? ' gone' : ''}`} onClick={() => !isMe && nav.openProject(m)}>
                       <ProjectIcon p={mp} size={30} state={d.state[m]} />
                       <span className="row-main">
