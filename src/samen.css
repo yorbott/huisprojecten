@@ -73,4 +73,5 @@
 .tree-node .room { font-size: 10px; font-weight: 600; letter-spacing: .2px; text-transform: uppercase; color: var(--text-2); margin-bottom: -4px; }
 .tree-tag { position: absolute; top: -9px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 3px; font-size: 10px; font-weight: 700; line-height: 1; padding: 4px 7px; border-radius: 8px; background: var(--accent); color: #fff; white-space: nowrap; box-shadow: 0 0 0 2px var(--card); }
 .tree-node.goal:not(.klaar) { background: color-mix(in srgb, var(--accent) 12%, var(--card-2)); }
-.route-card .tree-scroll { padding-top: 16px; }
+.doel-card .traject-head { padding: 16px 14px; }
+.doel-card { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 35%, transparent); }

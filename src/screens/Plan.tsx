@@ -70,9 +70,14 @@ export function HiddenNote() {
 }
 
 /** De route naar het doel als duidelijke stappenlijst. */
+const GOAL_OPEN_KEY = 'huisprojecten-doel-open';
+
+/** Je doel als uitklapbare kaart, met het hele traject ervan als boom. */
 function RouteCard({ nav }: { nav: Nav }) {
   const data = useData();
   const d = useDerived();
+  const [open, setOpenState] = useState(() => { try { return localStorage.getItem(GOAL_OPEN_KEY) === '1'; } catch { return false; } });
+  const setOpen = (v: boolean) => { setOpenState(v); try { localStorage.setItem(GOAL_OPEN_KEY, v ? '1' : '0'); } catch { /* niet beschikbaar */ } };
   const goal = data.goalId ? data.projects[data.goalId] : undefined;
   if (!goal) {
     return (
@@ -84,20 +89,37 @@ function RouteCard({ nav }: { nav: Nav }) {
   }
   const left = d.route.size;
   const nextId = d.routeSteps.find((i) => d.state[i] === 'beschikbaar' || d.state[i] === 'bezig');
+  // het traject van je doel staat hier, niet nog eens in de lijst eronder
+  const t = d.trajecten.find((x) => x.id === d.trajectOf[goal.id]);
+  const ids = t ? t.all : [goal.id];
+  const room = t ? t.name.replace(/-traject( \d+)?$/, '') : goal.room;
+  const total = d.routeSteps.length;
+  const done = d.routeSteps.filter((i) => data.projects[i].status === 'klaar').length;
+  const reached = goal.status === 'klaar';
+  const next = nextId ? data.projects[nextId] : undefined;
+  const nextText = reached ? 'Bereikt!' : next ? `${d.state[nextId!] === 'bezig' ? 'Bezig' : 'Volgende'}: ${next.room === room ? next.title : nameWithRoom(next)}` : 'Wacht op een ander project';
   return (
-    <div className="card route-card">
-      <div className="route-head">
-        <span className="route-flag"><Icon name="flag" size={18} stroke={2.2} /></span>
-        <span className="row-main">
-          <span className="row-sub" style={{ fontSize: 13 }}>{['Jouw doel', roomOf(goal)].filter(Boolean).join(' · ')}</span>
-          <span style={{ fontSize: 17, fontWeight: 600 }}>{goal.title}</span>
+    <div className="card traject-card doel-card">
+      <button className="traject-head tappable" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span className="route-flag"><Icon name="flag" size={20} stroke={2.2} /></span>
+        <span className="row-main" style={{ gap: 6 }}>
+          <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+            <span className="row-main" style={{ gap: 0 }}>
+              <span className="row-sub" style={{ fontSize: 12, fontWeight: 600, letterSpacing: 0.3, textTransform: 'uppercase' }}>Jouw doel</span>
+              <span style={{ fontSize: 18, fontWeight: 700 }}>{goal.title}</span>
+            </span>
+            <span className="row-sub" style={{ fontSize: 13, whiteSpace: 'nowrap' }}>{reached ? '' : `nog ${left} ${left === 1 ? 'stap' : 'stappen'}`}</span>
+          </span>
+          <span className="progress"><span style={{ display: 'block', height: '100%', borderRadius: 3, background: reached ? 'var(--green)' : 'var(--accent)', width: `${total ? (done / total) * 100 : 0}%` }} /></span>
+          <span className="row-sub" style={{ fontSize: 13 }}>{[nextText, !reached && d.routeCost ? formatRange(d.routeCost) : ''].filter(Boolean).join(' · ')}</span>
         </span>
-        <span style={{ textAlign: 'right', display: 'flex', flexDirection: 'column' }}>
-          <span style={{ fontSize: 15, fontWeight: 600 }}>{goal.status === 'klaar' ? 'Bereikt!' : `nog ${left} ${left === 1 ? 'stap' : 'stappen'}`}</span>
-          {goal.status !== 'klaar' && d.routeCost && <span className="row-sub">{formatRange(d.routeCost)}</span>}
-        </span>
-      </div>
-      <ProjectTree ids={d.routeSteps} room={goal.room} nav={nav} goalId={goal.id} nextId={nextId} />
+        <span className={`collapse-btn${open ? ' open' : ''}`}><Icon name="chevronDown" size={16} stroke={2.5} /></span>
+      </button>
+      {open && (
+        <div className="traject-body fade-in">
+          <ProjectTree ids={ids} room={room} nav={nav} goalId={goal.id} nextId={nextId} />
+        </div>
+      )}
     </div>
   );
 }
@@ -148,7 +170,7 @@ function TrajectCard({ t, nav }: { t: Traject; nav: Nav }) {
 /* ---------- Experimenteel: traject als vertakkende boom ---------- */
 
 const NODE_W = 100;
-const NODE_H = 88;
+const NODE_H = 100;
 const GAP_X = 16;
 const ALT_GAP = 44; // ruimte tussen alternatieven, voor het OF-label
 const GAP_Y = 44;
@@ -301,9 +323,10 @@ function LosseKlussen({ nav }: { nav: Nav }) {
   const d = useDerived();
   const hide = useHideDone();
   const [open, setOpen] = useState(false);
-  const openIds = d.losse.filter((i) => data.projects[i].status !== 'klaar');
-  const done = d.losse.length - openIds.length;
-  const shown = hide ? openIds : d.losse;
+  const losse = d.losse.filter((i) => i !== data.goalId); // je doel staat al bovenaan
+  const openIds = losse.filter((i) => data.projects[i].status !== 'klaar');
+  const done = losse.length - openIds.length;
+  const shown = hide ? openIds : losse;
   if (!shown.length) return null;
   return (
     <div className="card traject-card">
@@ -322,8 +345,11 @@ function LosseKlussen({ nav }: { nav: Nav }) {
 function Trajecten({ nav }: { nav: Nav }) {
   const d = useDerived();
   const hide = useHideDone();
-  const active = d.trajecten.filter((t) => t.done < t.ids.length);
-  const finished = d.trajecten.filter((t) => t.done === t.ids.length);
+  const data = useData();
+  const goalT = data.goalId && data.projects[data.goalId] ? d.trajectOf[data.goalId] : undefined;
+  const list = d.trajecten.filter((t) => t.id !== goalT);
+  const active = list.filter((t) => t.done < t.ids.length);
+  const finished = list.filter((t) => t.done === t.ids.length);
   return (
     <div className="stack" style={{ gap: 12 }}>
       <RouteCard nav={nav} />
@@ -331,7 +357,7 @@ function Trajecten({ nav }: { nav: Nav }) {
         <div className="section-head" style={{ paddingTop: 10 }}><span className="section-label">Alle projecten</span></div>
       )}
       {active.map((t) => <TrajectCard key={t.id} t={t} nav={nav} />)}
-      {d.losse.length > 0 && <LosseKlussen nav={nav} />}
+      {d.losse.some((i) => i !== data.goalId) && <LosseKlussen nav={nav} />}
       {!hide && finished.map((t) => <TrajectCard key={t.id} t={t} nav={nav} />)}
       <HiddenNote />
       {d.trajecten.length === 0 && (
