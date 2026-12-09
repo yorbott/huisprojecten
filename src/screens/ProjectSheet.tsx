@@ -208,7 +208,7 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
 
             {exp && (
               <div className="section">
-                <div className="section-head"><span className="section-label">Keuzepunt</span><span className="exp-badge">EXPERIMENTEEL</span></div>
+                <div className="section-head"><span className="section-label">Keuzepunt · optioneel</span></div>
                 <div className="card pad stack" style={{ gap: 10 }}>
                   {altOf && data.projects[altOf] ? (
                     <>

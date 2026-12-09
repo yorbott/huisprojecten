@@ -13,6 +13,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
   const d = useDerived();
   const p = data.projects[id];
   const { leaving, close } = useClosing(onBack, 230);
+  const exp = useExperimental();
   const [menu, setMenu] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const [newStep, setNewStep] = useState('');
@@ -41,7 +42,6 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
   const pointsText = pr && pr.min !== pr.max ? `+${pr.min}–${pr.max} punten` : `+${pointsFor(p)} punten`;
   // eerst kiezen welke variant je gaat doen, dan pas starten
   const needsChoice = p.variants.length >= 2 && !p.chosenVariantId;
-  const exp = useExperimental();
   const altRootId = d.alt.rootOf[id];
   const altGroup = exp ? d.alt.members[altRootId] : undefined;
   const altChosen = altGroup ? d.alt.chosen[altRootId] : undefined;
@@ -247,7 +247,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
 
         {altGroup && (
           <div className="section">
-            <div className="section-head"><span className="section-label">Keuzepunt</span><span className="exp-badge">EXPERIMENTEEL</span></div>
+            <div className="section-head"><span className="section-label">Keuzepunt</span></div>
             <div className="list alt-card">
               {altGroup.map((m, i) => {
                 const mp = data.projects[m];

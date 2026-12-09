@@ -239,6 +239,7 @@ export function ScreenShell({ title, subtitle, left, right, children }: { title:
   const titleRef = useRef<HTMLSpanElement>(null);
   const bgRef = useRef<HTMLDivElement>(null);
   const subRef = useRef<HTMLParagraphElement>(null);
+  const spacerRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     const el = shellRef.current;
@@ -263,7 +264,34 @@ export function ScreenShell({ title, subtitle, left, right, children }: { title:
     onScroll();
     el.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', measure);
-    return () => { el.removeEventListener('scroll', onScroll); window.removeEventListener('resize', measure); };
+    // Wordt de pagina korter (bijvoorbeeld 'Toon minder'), dan schuift de browser terug zonder dat
+    // Safari de titel-animatie bijwerkt. Even heen en weer schuiven zet hem weer goed.
+    // De pagina moet altijd een stukje kunnen scrollen, anders staat de titel-animatie stil
+    // (bijvoorbeeld klein gebleven nadat de pagina korter werd). Net als in iOS zelf.
+    const spacer = spacerRef.current;
+    const pad = () => {
+      if (!spacer) return;
+      const content = spacer.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
+      const padBottom = parseFloat(getComputedStyle(el).paddingBottom) || 0;
+      const need = Math.max(0, Math.ceil(el.clientHeight + TITLE_TRAVEL + 2 - content - padBottom));
+      if (spacer.offsetHeight !== need) spacer.style.height = `${need}px`;
+    };
+    pad();
+    let lastH = el.scrollHeight;
+    const ro = new ResizeObserver(() => {
+      pad();
+      const h = el.scrollHeight;
+      if (h < lastH) {
+        const y = el.scrollTop;
+        el.scrollTop = y + 1;
+        el.scrollTop = y;
+        requestAnimationFrame(onScroll);
+      }
+      lastH = h;
+    });
+    for (const child of Array.from(el.children)) if (child !== spacer) ro.observe(child);
+    ro.observe(el);
+    return () => { el.removeEventListener('scroll', onScroll); window.removeEventListener('resize', measure); ro.disconnect(); };
   }, [title]);
 
   return (
@@ -275,6 +303,7 @@ export function ScreenShell({ title, subtitle, left, right, children }: { title:
       <h1 className="shell-title"><span ref={titleRef}>{title}</span></h1>
       {subtitle && <p ref={subRef} className="subtitle shell-sub">{subtitle}</p>}
       {children}
+      <div ref={spacerRef} aria-hidden="true" style={{ flexShrink: 0 }} />
     </div>
   );
 }
