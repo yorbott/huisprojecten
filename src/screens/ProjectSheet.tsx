@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { derive, formatRange } from '../logic';
-import { canDependOn, createProject, DEFAULT_ROOMS, getData, updateProject, useData } from '../store';
+import { altMembers, altRoot, canBeAlternative, canDependOn, createProject, DEFAULT_ROOMS, getData, setAlternative, updateProject, useData } from '../store';
+import { useExperimental } from '../flags';
 import type { Dep, Doer, Effort, Project } from '../types';
 import { EFFORT_HINT, Icon, IMPACT_HINT, parseEuro, ProjectIcon, Sheet } from '../ui';
 import { IconPicker } from './IconPicker';
@@ -10,6 +11,9 @@ export interface SheetPrefill {
   room?: string;
   /** idee waar dit project uit voortkomt; wordt opgeruimd na aanmaken */
   ideaId?: string;
+  /** experimenteel: nieuw project als alternatief voor dit project */
+  alternativeOf?: string;
+  deps?: Dep[];
 }
 
 export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?: string; prefill?: SheetPrefill; onClose: () => void; onCreated?: (id: string) => void }) {
@@ -19,7 +23,7 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
   const [icon, setIcon] = useState<string | undefined>(existing?.icon);
   const [pickingIcon, setPickingIcon] = useState(false);
   const [room, setRoom] = useState(existing?.room ?? prefill?.room ?? '');
-  const [deps, setDeps] = useState<Dep[]>(existing?.deps ?? []);
+  const [deps, setDeps] = useState<Dep[]>(existing?.deps ?? prefill?.deps ?? []);
   const [effort, setEffort] = useState<Effort | undefined>(existing?.effort);
   const [impact, setImpact] = useState<number | undefined>(existing?.impact);
   const [costMin, setCostMin] = useState(existing?.costMin?.toString() ?? '');
@@ -29,6 +33,11 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
   const [query, setQuery] = useState('');
   const [addingRoom, setAddingRoom] = useState(false);
   const [newRoom, setNewRoom] = useState('');
+  const exp = useExperimental();
+  const startAlt = editId ? (altRoot(editId) !== editId ? altRoot(editId) : altMembers(editId).find((m) => m !== editId)) : prefill?.alternativeOf;
+  const [altOf, setAltOf] = useState<string | undefined>(startAlt);
+  const [pickingAlt, setPickingAlt] = useState(false);
+  const [altQuery, setAltQuery] = useState('');
 
   const rooms = useMemo(() => {
     const used = Object.values(data.projects).map((p) => p.room).filter(Boolean);
@@ -38,9 +47,14 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
   }, [data, room]);
 
   const candidates = Object.values(data.projects)
-    .filter((p) => p.id !== editId && !deps.some((x) => x.id === p.id) && canDependOn(editId, p.id))
+    .filter((p) => p.id !== editId && !deps.some((x) => x.id === p.id) && canDependOn(editId, p.id) && !(exp && p.id === altOf) && !(exp && editId && altRoot(p.id) === altRoot(editId)))
     .filter((p) => !query || p.title.toLowerCase().includes(query.toLowerCase()))
     .sort((a, b) => Number(a.status === 'klaar') - Number(b.status === 'klaar') || Number(b.room === room) - Number(a.room === room) || a.title.localeCompare(b.title, 'nl'));
+
+  const altCandidates = Object.values(data.projects)
+    .filter((p) => p.id !== editId && p.status !== 'klaar' && canBeAlternative(editId, p.id) && !deps.some((x) => x.id === p.id))
+    .filter((p) => !altQuery || p.title.toLowerCase().includes(altQuery.toLowerCase()))
+    .sort((a, b) => Number(b.room === room) - Number(a.room === room) || a.title.localeCompare(b.title, 'nl'));
 
   const suggestion = room
     ? Object.values(data.projects)
@@ -77,9 +91,11 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
     };
     if (editId) {
       updateProject(editId, fields);
+      if (exp && altOf !== startAlt) setAlternative(editId, altOf);
       close();
     } else {
       const id = createProject(fields);
+      if (altOf && data.projects[altOf]) setAlternative(id, altOf);
       close();
       window.setTimeout(() => onCreated?.(id), 260);
     }
@@ -187,6 +203,48 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
                   Wordt stap {preview.step} in het {preview.name ?? 'traject'}
                   {preview.blockers.length ? ` en kan beginnen zodra ${preview.blockers.join(' en ')} klaar ${preview.blockers.length === 1 ? 'is' : 'zijn'}.` : ' en kan meteen beginnen.'}
                 </span>
+              </div>
+            )}
+
+            {exp && (
+              <div className="section">
+                <div className="section-head"><span className="section-label">Keuzepunt</span><span className="exp-badge">EXPERIMENTEEL</span></div>
+                <div className="card pad stack" style={{ gap: 10 }}>
+                  {altOf && data.projects[altOf] ? (
+                    <>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <span className="or-pill">OF</span>
+                        <span style={{ flex: 1, fontSize: 15 }}>
+                          Alternatief voor <b>{data.projects[altOf].title}</b>
+                          {(() => { const others = altMembers(altOf).filter((m) => m !== altOf && m !== editId); return others.length ? <span className="row-sub"> en {others.map((m) => data.projects[m].title).join(', ')}</span> : null; })()}
+                        </span>
+                        <button className="del-btn" aria-label="Geen alternatief meer" onClick={() => setAltOf(undefined)}><Icon name="close" size={18} /></button>
+                      </div>
+                      <span className="row-sub">Je doet het een óf het ander. Kies je er een, dan valt de rest af en kleurt die tak grijs.</span>
+                    </>
+                  ) : pickingAlt ? (
+                    <div className="stack fade-in" style={{ gap: 6 }}>
+                      <input className="search" placeholder="Zoek een project" value={altQuery} onChange={(e) => setAltQuery(e.target.value)} autoFocus />
+                      <div style={{ maxHeight: 220, overflowY: 'auto' }}>
+                        {altCandidates.length === 0 && <div className="row-sub" style={{ padding: '10px 0' }}>Geen projecten gevonden.</div>}
+                        {altCandidates.map((c) => (
+                          <button key={c.id} className="row tappable" style={{ minHeight: 40 }} onClick={() => { setAltOf(c.id); setPickingAlt(false); setAltQuery(''); }}>
+                            <span className="row-main">
+                              <span style={{ fontSize: 15 }}>{c.title}</span>
+                              <span className="row-sub">{c.room}</span>
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                      <button className="link-btn" style={{ textAlign: 'left', fontSize: 15 }} onClick={() => { setPickingAlt(false); setAltQuery(''); }}>Sluit</button>
+                    </div>
+                  ) : (
+                    <>
+                      <button className="link-btn" style={{ textAlign: 'left', fontSize: 15 }} onClick={() => setPickingAlt(true)}>Is een alternatief voor…</button>
+                      <span className="row-sub">Twijfel je tussen twee aanpakken met elk hun eigen vervolg? Bijvoorbeeld keuken wrappen óf vervangen, waarbij alleen vervangen ruimte geeft voor een kookeiland.</span>
+                    </>
+                  )}
+                </div>
               </div>
             )}
 

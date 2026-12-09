@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { EFFORT_POINTS, estimate, formatEuro, formatRange, levelFor, levelThreshold, pointsFor, type LevelInfo } from '../logic';
 import { emptyData, exportJson, importJson, reopenProject, replaceAll, updateProject, useData, useDerived, type CompletionResult } from '../store';
 import { sampleData } from '../sample';
-import { EFFORT_HINT, formatDate, Icon, parseEuro, ProjectIcon, Sheet, toast } from '../ui';
+import { EFFORT_HINT, formatDate, Icon, parseEuro, ProjectIcon, Sheet, Switch, toast } from '../ui';
+import { setExperimental, useExperimental } from '../flags';
 import type { Nav } from '../App';
 import { SyncSheet, useSyncLine } from './Sync';
 
@@ -146,6 +147,7 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
   const [syncOpen, setSyncOpen] = useState(false);
   const syncLine = useSyncLine();
   const count = Object.keys(data.projects).length;
+  const exp = useExperimental();
 
   const doExport = async () => {
     const json = exportJson();
@@ -209,6 +211,20 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
                   e.target.value = '';
                 }} />
               <span className="row-sub" style={{ padding: '0 4px' }}>Een back-up is een los bestand met al je projecten, handig om te bewaren of naar een nieuwe telefoon over te zetten.</span>
+            </div>
+
+            <div className="section">
+              <div className="section-head"><span className="section-label">Experimenteel</span></div>
+              <div className="list">
+                <div className="row" style={{ minHeight: 56 }}>
+                  <span className="row-main">
+                    <span style={{ fontSize: 16 }}>Keuzepunten en boom</span>
+                    <span className="row-sub">Projecten als alternatief voor elkaar, en trajecten als vertakkende boom</span>
+                  </span>
+                  <Switch on={exp} label="Keuzepunten en boom" onChange={(on) => { setExperimental(on); toast(on ? 'Experimentele functies aan' : 'Terug naar de stabiele werking'); }} />
+                </div>
+              </div>
+              <span className="row-sub" style={{ padding: '0 4px' }}>Nog in ontwikkeling. Zet je dit uit, dan werkt alles weer zoals voorheen; wat je hebt ingesteld blijft bewaard voor als je het weer aanzet. Geldt alleen voor deze telefoon.</span>
             </div>
 
             <div className="section">

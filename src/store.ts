@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import { derive, pointsFor, stateOf, wouldCreateCycle } from './logic';
+import { derive, pointsFor, wouldCreateCycle } from './logic';
+import { useExperimental } from './flags';
 import type { AppData, Dep, Idea, Project, Quote, Step, Variant } from './types';
 
 export const DEFAULT_ROOMS = ['Badkamer', 'Keuken', 'Woonkamer', 'Slaapkamer', 'Zolder', 'Gang en trap', 'Tuin', 'Heel het huis'];
@@ -168,7 +169,7 @@ function subscribe(l: () => void) {
   return () => listeners.delete(l);
 }
 
-let derivedCache: { data: AppData; d: ReturnType<typeof derive> } | undefined;
+let derivedCache: { data: AppData; exp: boolean; d: ReturnType<typeof derive> } | undefined;
 
 export function useData() {
   const d = useSyncExternalStore(subscribe, () => data);
@@ -181,7 +182,8 @@ export function useLoaded() {
 
 export function useDerived() {
   const d = useData();
-  if (!derivedCache || derivedCache.data !== d) derivedCache = { data: d, d: derive(d) };
+  const exp = useExperimental();
+  if (!derivedCache || derivedCache.data !== d || derivedCache.exp !== exp) derivedCache = { data: d, exp, d: derive(d, exp) };
   return derivedCache.d;
 }
 
@@ -224,9 +226,17 @@ export function updateProject(id: string, patch: Partial<Project>) {
 export function deleteProject(id: string) {
   const now = Date.now();
   const projects: Record<string, Project> = {};
+  // was dit het eerste project van een keuzepunt? dan wordt het volgende alternatief het eerste
+  const followers = Object.values(data.projects).filter((x) => x.id !== id && x.alternativeOf === id).map((x) => x.id);
+  const head = followers[0];
   for (const [k, p] of Object.entries(data.projects)) {
     if (k === id) continue;
-    projects[k] = p.deps.some((d) => d.id === id) ? { ...p, deps: p.deps.filter((d) => d.id !== id), updatedAt: now, fieldTimes: stamp(['deps'], p.fieldTimes, now) } : p;
+    let next = p;
+    if (p.deps.some((d) => d.id === id)) next = { ...next, deps: next.deps.filter((d) => d.id !== id), updatedAt: now, fieldTimes: stamp(['deps'], next.fieldTimes, now) };
+    if (k === head) next = { ...next, alternativeOf: undefined, altChosenId: data.projects[id].altChosenId === id ? undefined : data.projects[id].altChosenId, updatedAt: now, fieldTimes: stamp(['alternativeOf', 'altChosenId'], next.fieldTimes, now) };
+    else if (head && p.alternativeOf === id) next = { ...next, alternativeOf: head, updatedAt: now, fieldTimes: stamp(['alternativeOf'], next.fieldTimes, now) };
+    else if (p.altChosenId === id) next = { ...next, altChosenId: undefined, updatedAt: now, fieldTimes: stamp(['altChosenId'], next.fieldTimes, now) };
+    projects[k] = next;
   }
   const goalGone = data.goalId === id;
   commit({ ...data, projects, goalId: goalGone ? undefined : data.goalId, goalAt: goalGone ? now : data.goalAt, tombstones: { ...data.tombstones, [id]: now } });
@@ -254,8 +264,9 @@ export function completeProject(id: string): CompletionResult {
   const extra = actor ? { completedBy: actor, updatedBy: actor } : {};
   const next = { ...p, status: 'klaar' as const, completedAt: now, updatedAt: now, ...extra, fieldTimes: stamp(['status', 'completedAt', ...Object.keys(extra)], p.fieldTimes, now) };
   const projects = { ...data.projects, [id]: next };
+  const after = derive({ ...data, projects });
   const unlocked = Object.values(projects)
-    .filter((x) => before.state[x.id] === 'op_slot' && stateOf(x, projects) !== 'op_slot')
+    .filter((x) => before.state[x.id] === 'op_slot' && after.state[x.id] !== 'op_slot' && after.state[x.id] !== 'afgevallen')
     .map((x) => x.id);
   const nextData: AppData = {
     ...data,
@@ -263,7 +274,6 @@ export function completeProject(id: string): CompletionResult {
     lastUnlock: unlocked.length ? { fromTitle: p.title, ids: unlocked, at: Date.now() } : data.lastUnlock,
   };
   commit(nextData);
-  const after = derive(nextData);
   return { points: pointsFor(p), unlocked, levelBefore: before.level.level, levelAfter: after.level.level };
 }
 
@@ -343,6 +353,52 @@ export function chooseVariant(id: string, variantId: string | undefined) {
 }
 
 /* ---------- Ideeën ---------- */
+
+/* ---------- Experimenteel: keuzepunten ---------- */
+
+/** Eerste project van het keuzepunt waar `id` bij hoort (of zichzelf). */
+export function altRoot(id: string): string {
+  let r = id;
+  for (let k = 0; k < 5; k++) { const a = data.projects[r]?.alternativeOf; if (!a || a === r || !data.projects[a]) break; r = a; }
+  return r;
+}
+
+/** Alle projecten in hetzelfde keuzepunt als `id`, inclusief `id`. */
+export function altMembers(id: string): string[] {
+  const r = altRoot(id);
+  return Object.values(data.projects).filter((p) => altRoot(p.id) === r).map((p) => p.id);
+}
+
+/** Kan `id` een alternatief worden voor `of`? Niet als het een op het ander wacht. */
+export function canBeAlternative(id: string | undefined, of: string) {
+  if (!id) return true;
+  if (altRoot(of) === altRoot(id)) return false;
+  return !wouldCreateCycle(data.projects, id, of) && !wouldCreateCycle(data.projects, of, id);
+}
+
+/** Leg vast dat `id` een alternatief is voor `of` (of haal het los met undefined). */
+export function setAlternative(id: string, of: string | undefined) {
+  const p = data.projects[id];
+  if (!p) return;
+  const oldRoot = altRoot(id);
+  const followers = Object.values(data.projects).filter((x) => x.id !== id && x.alternativeOf === id).map((x) => x.id);
+  if (followers.length) {
+    // dit project was het eerste van een keuzepunt: de rest blijft bij elkaar met een nieuw eerste project
+    const [head, ...rest] = followers;
+    const chosen = p.altChosenId;
+    updateProject(head, { alternativeOf: undefined, altChosenId: chosen && chosen !== id ? chosen : undefined });
+    for (const f of rest) updateProject(f, { alternativeOf: head });
+  } else if (oldRoot !== id && data.projects[oldRoot]?.altChosenId === id) {
+    updateProject(oldRoot, { altChosenId: undefined });
+  }
+  if (!of) { updateProject(id, { alternativeOf: undefined, altChosenId: undefined }); return; }
+  updateProject(id, { alternativeOf: altRoot(of), altChosenId: undefined });
+}
+
+/** Kies welk alternatief je gaat doen (undefined = nog niet gekozen). */
+export function chooseAlternative(id: string, chosen: string | undefined) {
+  updateProject(altRoot(id), { altChosenId: chosen });
+}
 
 export function addIdea(text: string) {
   const idea: Idea = { id: uid(), text, createdAt: Date.now() };

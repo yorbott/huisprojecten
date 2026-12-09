@@ -3,6 +3,7 @@ import { effortOf, estimate, formatRange, impactOf, pendingChoice, variantEstima
 import { setHideDone, useData, useDerived, useHideDone } from '../store';
 import type { AppData, Effort } from '../types';
 import { letter } from './Variants';
+import { useExperimental } from '../flags';
 import { Icon, ProjectIcon, ScreenShell, STATE_LABEL, toast } from '../ui';
 import type { Nav } from '../App';
 
@@ -10,6 +11,10 @@ import type { Nav } from '../App';
 export function subFor(id: string, data: AppData, d: Derived): string {
   const p = data.projects[id];
   const s = d.state[id];
+  const group = d.alt.members[d.alt.rootOf[id]];
+  const chosen = d.alt.chosen[d.alt.rootOf[id]];
+  if (s === 'afgevallen') return group && chosen && chosen !== id ? `Afgevallen · je koos ${data.projects[chosen].title}` : 'Afgevallen · hoort bij een keuze die je niet maakte';
+  if (s === 'beschikbaar' && group && !chosen) return `Kan nu · of ${group.filter((m) => m !== id).map((m) => data.projects[m].title).join(' of ')}`;
   if (s === 'klaar') return ['Klaar', p.actualCost != null ? formatRange({ min: p.actualCost, max: p.actualCost }) : ''].filter(Boolean).join(' · ');
   if (s === 'op_slot') {
     const waiting = p.deps.filter((x) => x.kind === 'hard' && data.projects[x.id] && data.projects[x.id].status !== 'klaar');
@@ -123,6 +128,7 @@ function TrajectCard({ t, nav }: { t: Traject; nav: Nav }) {
   const data = useData();
   const d = useDerived();
   const hide = useHideDone();
+  const exp = useExperimental();
   const [open, setOpen] = useState(false);
   const complete = t.done === t.ids.length;
   const next = t.ids.find((i) => d.state[i] === 'bezig') ?? t.ids.find((i) => d.state[i] === 'beschikbaar');
@@ -145,9 +151,98 @@ function TrajectCard({ t, nav }: { t: Traject; nav: Nav }) {
       </button>
       {open && (
         <div className="traject-body fade-in">
-          {shown.map((id) => <Row key={id} id={id} nav={nav} />)}
+          {exp ? <TrajectTree t={t} nav={nav} /> : shown.map((id) => <Row key={id} id={id} nav={nav} />)}
         </div>
       )}
+    </div>
+  );
+}
+
+/* ---------- Experimenteel: traject als vertakkende boom ---------- */
+
+const NODE_W = 108;
+const NODE_H = 96;
+const GAP_X = 14;
+const GAP_Y = 34;
+
+/** Het traject als boom: elke stap een rij, lijnen van wat eerst moet naar wat erop volgt. */
+function TrajectTree({ t, nav }: { t: Traject; nav: Nav }) {
+  const data = useData();
+  const d = useDerived();
+  const ids = t.all;
+  const inT = new Set(ids);
+  const groupOf = (id: string) => (d.alt.members[d.alt.rootOf[id]] ? d.alt.rootOf[id] : id);
+
+  // rijen per stap; binnen een rij staan alternatieven naast elkaar en volgt de volgorde de rij erboven
+  const levels = new Map<number, string[]>();
+  for (const id of ids) levels.set(d.depth[id], [...(levels.get(d.depth[id]) ?? []), id]);
+  const rows = [...levels.keys()].sort((a, b) => a - b).map((k) => levels.get(k)!);
+  const xOf: Record<string, number> = {};
+  const ordered: string[][] = [];
+  for (const row of rows) {
+    const units = new Map<string, string[]>();
+    for (const id of row) units.set(groupOf(id), [...(units.get(groupOf(id)) ?? []), id]);
+    const score = (list: string[]) => {
+      const parents = list.flatMap((id) => data.projects[id].deps.map((x) => x.id)).filter((x) => xOf[x] != null);
+      return parents.length ? parents.reduce((s, x) => s + xOf[x], 0) / parents.length : Infinity;
+    };
+    const sorted = [...units.values()]
+      .map((list) => list.sort((a, b) => (d.alt.members[groupOf(a)]?.indexOf(a) ?? 0) - (d.alt.members[groupOf(b)]?.indexOf(b) ?? 0)))
+      .sort((a, b) => score(a) - score(b) || data.projects[a[0]].title.localeCompare(data.projects[b[0]].title, 'nl'))
+      .flat();
+    sorted.forEach((id, i) => { xOf[id] = i - (sorted.length - 1) / 2; });
+    ordered.push(sorted);
+  }
+  const widest = Math.max(...ordered.map((r) => r.length));
+  const width = widest * NODE_W + (widest - 1) * GAP_X;
+  const height = ordered.length * NODE_H + (ordered.length - 1) * GAP_Y;
+  const pos: Record<string, { x: number; y: number }> = {};
+  ordered.forEach((row, r) => row.forEach((id) => {
+    pos[id] = { x: width / 2 + xOf[id] * (NODE_W + GAP_X), y: r * (NODE_H + GAP_Y) };
+  }));
+
+  const edges = ids.flatMap((id) => data.projects[id].deps.filter((x) => inT.has(x.id) && pos[x.id]).map((x) => ({ from: x.id, to: id, soft: x.kind === 'soft' })));
+  const orPills: { x: number; y: number; key: string }[] = [];
+  for (const row of ordered) for (let i = 1; i < row.length; i++) {
+    const a = row[i - 1], b = row[i];
+    if (groupOf(a) === groupOf(b) && d.alt.members[groupOf(a)]) orPills.push({ key: `${a}-${b}`, x: (pos[a].x + pos[b].x) / 2, y: pos[a].y + NODE_H / 2 });
+  }
+  const hasAlt = orPills.length > 0;
+  const hasGone = ids.some((i) => d.state[i] === 'afgevallen');
+
+  return (
+    <div style={{ padding: '4px 12px 10px' }}>
+      <div className="tree-scroll">
+        <div className="tree" style={{ width, height }}>
+          <svg width={width} height={height} aria-hidden="true">
+            {edges.map((e) => {
+              const a = pos[e.from], b = pos[e.to];
+              const y1 = a.y + NODE_H, y2 = b.y, my = (y1 + y2) / 2;
+              const gone = d.state[e.from] === 'afgevallen' || d.state[e.to] === 'afgevallen';
+              const done = !gone && d.state[e.from] === 'klaar';
+              return <path key={`${e.from}>${e.to}`} className={`tree-edge${e.soft ? ' soft' : ''}${gone ? ' gone' : done ? ' done' : ''}`} d={`M${a.x},${y1} C${a.x},${my} ${b.x},${my} ${b.x},${y2}`} />;
+            })}
+          </svg>
+          {ids.map((id) => {
+            const p = data.projects[id];
+            const st = d.state[id];
+            const chosen = d.alt.chosen[d.alt.rootOf[id]] === id && !!d.alt.members[d.alt.rootOf[id]] && st !== 'klaar';
+            return (
+              <button key={id} className={`tree-node ${st}${chosen ? ' chosen' : ''}`} style={{ left: pos[id].x - NODE_W / 2, top: pos[id].y, width: NODE_W, height: NODE_H }} onClick={() => nav.openProject(id)} aria-label={`${p.title}, ${STATE_LABEL[st]}`}>
+                <ProjectIcon p={p} size={28} state={st} />
+                <span className="t">{p.title}</span>
+              </button>
+            );
+          })}
+          {orPills.map((o) => <span key={o.key} className="or-pill" style={{ left: o.x, top: o.y }}>OF</span>)}
+        </div>
+      </div>
+      <div className="tree-legend">
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 12, height: 12, borderRadius: 4, boxShadow: 'inset 0 0 0 1.5px var(--accent)' }} />Kan nu</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 14, borderTop: '2px dashed var(--text-3)' }} />Liefst eerst</span>
+        {hasAlt && <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span className="or-pill" style={{ fontSize: 9, padding: '1px 5px' }}>OF</span>Kies er één</span>}
+        {hasGone && <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 12, height: 12, borderRadius: 4, boxShadow: 'inset 0 0 0 1.5px var(--sep)', opacity: 0.6 }} />Afgevallen</span>}
+      </div>
     </div>
   );
 }
@@ -238,7 +333,7 @@ function Matrix({ nav }: { nav: Nav }) {
   const setAxis = (a: Axis) => { setAxisState(a); setPicked(undefined); try { localStorage.setItem(AXIS_KEY, a); } catch { /* niet beschikbaar */ } };
 
   const projects = Object.values(data.projects)
-    .filter((p) => p.status !== 'klaar' && (!onlyOpen || d.state[p.id] !== 'op_slot'))
+    .filter((p) => p.status !== 'klaar' && d.state[p.id] !== 'afgevallen' && (!onlyOpen || d.state[p.id] !== 'op_slot'))
     .sort((a, b) => (impactOf(b) ?? 3) - (impactOf(a) ?? 3) || EFFORTS.indexOf(effortOf(a) ?? 'M') - EFFORTS.indexOf(effortOf(b) ?? 'M') || a.title.localeCompare(b.title, 'nl'));
   const mid = (r?: { min: number; max: number }) => (r ? (r.min + r.max) / 2 : undefined);
   // nog niet gekozen tussen varianten met een eigen inschatting? Dan krijgt elke variant een eigen bolletje
@@ -301,6 +396,12 @@ function Matrix({ nav }: { nav: Nav }) {
   const links: { x1: number; y1: number; x2: number; y2: number }[] = [];
   for (const p of projects) {
     const pts = placed.filter((q) => q.e.id === p.id && q.e.vi != null).sort((a, b) => a.e.vi! - b.e.vi!);
+    for (let i = 1; i < pts.length; i++) links.push({ x1: pts[i - 1].x, y1: pts[i - 1].y, x2: pts[i].x, y2: pts[i].y });
+  }
+  // en tussen alternatieven van een keuzepunt waarin nog niet gekozen is
+  for (const [root, m] of Object.entries(d.alt.members)) {
+    if (d.alt.chosen[root]) continue;
+    const pts = m.map((id) => placed.find((q) => q.e.id === id && q.e.vi == null)).filter((q): q is (typeof placed)[number] => !!q);
     for (let i = 1; i < pts.length; i++) links.push({ x1: pts[i - 1].x, y1: pts[i - 1].y, x2: pts[i].x, y2: pts[i].y });
   }
   const quads = QUADRANTS[axis];
@@ -430,7 +531,7 @@ export function RuimtesScreen({ nav }: { nav: Nav }) {
     groups.set(r, [...(groups.get(r) ?? []), p.id]);
   }
   const rooms = [...groups.keys()].sort((a, b) => a.localeCompare(b, 'nl'));
-  const order = ['bezig', 'beschikbaar', 'op_slot', 'klaar'];
+  const order = ['bezig', 'beschikbaar', 'op_slot', 'klaar', 'afgevallen'];
   return (
     <ScreenShell title="Ruimtes" left={<DoneFilterButton />} right={<button className="icon-btn filled" aria-label="Nieuw project" onClick={() => nav.openNew()}><Icon name="plus" size={18} stroke={2.5} /></button>}>
       <div className="stack" style={{ marginTop: 14 }}>

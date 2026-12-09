@@ -1,4 +1,5 @@
 import type { AppData, Effort, Project, ProjectState, Variant } from './types';
+import { getExperimental } from './flags';
 
 /* ---------- Punten en huis-level ---------- */
 
@@ -133,11 +134,24 @@ export function sumRanges(rs: (Range | undefined)[]): Range | undefined {
 export interface Traject {
   id: string;
   name: string;
-  ids: string[]; // gesorteerd op stap
+  ids: string[]; // gesorteerd op stap, zonder afgevallen projecten
+  /** experimenteel: ook de afgevallen projecten, voor de boomweergave */
+  all: string[];
   steps: number; // aantal stappen (diepte)
   currentStep: number; // eerste stap die nog niet klaar is
   done: number;
   remaining: Range | undefined;
+}
+
+/** Experimenteel: keuzepunten, waar je het een óf het ander doet. */
+export interface Alternatives {
+  /** id → eerste project van zijn keuzepunt (of zichzelf) */
+  rootOf: Record<string, string>;
+  /** eerste project → alle alternatieven; alleen keuzepunten met 2 of meer */
+  members: Record<string, string[]>;
+  chosen: Record<string, string | undefined>;
+  /** niet gekozen, of hoort bij een tak die daardoor afviel */
+  dead: Set<string>;
 }
 
 export interface Derived {
@@ -155,6 +169,7 @@ export interface Derived {
   routeCost: Range | undefined;
   points: number;
   level: LevelInfo;
+  alt: Alternatives;
 }
 
 function validDeps(p: Project, projects: Record<string, Project>) {
@@ -194,34 +209,93 @@ function mostCommon(values: string[]): string | undefined {
   return best;
 }
 
-export function derive(data: AppData): Derived {
+/**
+ * Alles wat uit de projecten volgt. Met `exp` uit (de stabiele werking) worden keuzepunten
+ * genegeerd en gedraagt alles zich precies als voorheen.
+ */
+export function derive(data: AppData, exp = getExperimental()): Derived {
   const { projects } = data;
   const ids = Object.keys(projects);
+
+  // keuzepunten: elk alternatief wijst naar het eerste project van zijn keuzepunt
+  const rootOf: Record<string, string> = {};
+  for (const id of ids) {
+    let r = id;
+    if (exp) for (let k = 0; k < 5; k++) { const a = projects[r].alternativeOf; if (!a || a === r || !projects[a]) break; r = a; }
+    rootOf[id] = r;
+  }
+  const members: Record<string, string[]> = {};
+  for (const id of ids) (members[rootOf[id]] ??= []).push(id);
+  for (const r of Object.keys(members)) {
+    if (members[r].length < 2) delete members[r];
+    else members[r].sort((a, b) => Number(b === r) - Number(a === r) || projects[a].createdAt - projects[b].createdAt);
+  }
+  const chosen: Record<string, string | undefined> = {};
+  const rejected = new Set<string>();
+  for (const [r, m] of Object.entries(members)) {
+    const explicit = projects[r].altChosenId;
+    const c = explicit && m.includes(explicit) ? explicit : m.find((i) => projects[i].status === 'klaar') ?? m.find((i) => projects[i].status === 'bezig');
+    chosen[r] = c;
+    if (c) for (const i of m) if (i !== c && projects[i].status === 'open') rejected.add(i);
+  }
+  // afgevallen: niet gekozen, of moet wachten op iets dat afviel zonder dat een alternatief het overneemt
+  const deadMemo: Record<string, boolean> = {};
+  const visiting = new Set<string>();
+  const isDead = (id: string): boolean => {
+    if (deadMemo[id] != null) return deadMemo[id];
+    if (rejected.has(id)) return (deadMemo[id] = true);
+    if (projects[id].status !== 'open' || visiting.has(id)) return false;
+    visiting.add(id);
+    const byGroup = new Map<string, boolean[]>();
+    for (const d of validDeps(projects[id], projects)) {
+      if (d.kind !== 'hard') continue;
+      const g = rootOf[d.id];
+      byGroup.set(g, [...(byGroup.get(g) ?? []), isDead(d.id)]);
+    }
+    visiting.delete(id);
+    return (deadMemo[id] = [...byGroup.values()].some((list) => list.every(Boolean)));
+  };
+  const dead = new Set(ids.filter(isDead));
+
+  // 'moet eerst' is gelukt als van elke groep alternatieven er één klaar is (afgevallen telt niet mee)
+  const hardOk = (id: string, assumeDone?: string) => {
+    const byGroup = new Map<string, string[]>();
+    for (const d of validDeps(projects[id], projects)) {
+      if (d.kind !== 'hard' || dead.has(d.id)) continue;
+      const g = rootOf[d.id];
+      byGroup.set(g, [...(byGroup.get(g) ?? []), d.id]);
+    }
+    return [...byGroup.values()].every((list) => list.some((i) => i === assumeDone || projects[i].status === 'klaar'));
+  };
 
   const state: Record<string, ProjectState> = {};
   const dependents: Record<string, string[]> = {};
   for (const id of ids) dependents[id] = [];
   for (const id of ids) {
-    state[id] = stateOf(projects[id], projects);
-    for (const d of validDeps(projects[id], projects)) dependents[d.id].push(id);
+    const p = projects[id];
+    state[id] = p.status === 'klaar' ? 'klaar' : dead.has(id) ? 'afgevallen' : !hardOk(id) ? 'op_slot' : p.status === 'bezig' ? 'bezig' : 'beschikbaar';
+    for (const d of validDeps(p, projects)) dependents[d.id].push(id);
   }
 
-  // diepte = langste pad vanaf een begin-project (rondjes worden genegeerd)
+  // diepte = langste pad vanaf een begin-project (rondjes worden genegeerd); alternatieven staan op dezelfde stap
+  const depIdsFor = (id: string) => (members[rootOf[id]] ?? [id])
+    .flatMap((m) => validDeps(projects[m], projects).map((d) => d.id))
+    .filter((x) => rootOf[x] !== rootOf[id]);
   const depth: Record<string, number> = {};
-  const visiting = new Set<string>();
+  const inDepth = new Set<string>();
   const depthOf = (id: string): number => {
     if (depth[id] != null) return depth[id];
-    if (visiting.has(id)) return 1;
-    visiting.add(id);
-    const deps = validDeps(projects[id], projects);
-    const d = deps.length ? 1 + Math.max(...deps.map((x) => depthOf(x.id))) : 1;
-    visiting.delete(id);
+    if (inDepth.has(id)) return 1;
+    inDepth.add(id);
+    const deps = depIdsFor(id);
+    const d = deps.length ? 1 + Math.max(...deps.map(depthOf)) : 1;
+    inDepth.delete(id);
     depth[id] = d;
     return d;
   };
   ids.forEach(depthOf);
 
-  // trajecten = samenhangende groepen (ongericht)
+  // trajecten = samenhangende groepen (ongericht); alternatieven horen bij elkaar
   const comp: Record<string, number> = {};
   const groups: string[][] = [];
   for (const id of ids) {
@@ -232,7 +306,7 @@ export function derive(data: AppData): Derived {
     while (stack.length) {
       const cur = stack.pop()!;
       g.push(cur);
-      const nb = [...validDeps(projects[cur], projects).map((d) => d.id), ...dependents[cur]];
+      const nb = [...validDeps(projects[cur], projects).map((d) => d.id), ...dependents[cur], ...(members[rootOf[cur]] ?? [])];
       for (const n of nb) if (comp[n] == null) { comp[n] = groups.length; stack.push(n); }
     }
     groups.push(g);
@@ -244,22 +318,25 @@ export function derive(data: AppData): Derived {
   const usedNames = new Map<string, number>();
   for (const g of groups) {
     if (g.length === 1) { losse.push(g[0]); continue; }
-    const sorted = [...g].sort((a, b) => depth[a] - depth[b] || projects[a].title.localeCompare(projects[b].title, 'nl'));
+    const all = [...g].sort((a, b) => depth[a] - depth[b] || projects[a].title.localeCompare(projects[b].title, 'nl'));
+    const sorted = all.filter((i) => !dead.has(i));
+    const live = sorted.length ? sorted : all;
     const room = mostCommon(g.map((i) => projects[i].room)) ?? 'Project';
     const base = `${room}-traject`;
     const n = (usedNames.get(base) ?? 0) + 1;
     usedNames.set(base, n);
     const name = n > 1 ? `${base} ${n}` : base;
-    const steps = Math.max(...g.map((i) => depth[i]));
-    const open = g.filter((i) => projects[i].status !== 'klaar');
+    const steps = Math.max(...live.map((i) => depth[i]));
+    const open = live.filter((i) => projects[i].status !== 'klaar');
     const currentStep = open.length ? Math.min(...open.map((i) => depth[i])) : steps;
     const t: Traject = {
-      id: sorted[0],
+      id: all[0],
       name,
-      ids: sorted,
+      ids: live,
+      all,
       steps,
       currentStep,
-      done: g.length - open.length,
+      done: live.length - open.length,
       remaining: sumRanges(open.map((i) => estimate(projects[i]))),
     };
     trajecten.push(t);
@@ -275,22 +352,18 @@ export function derive(data: AppData): Derived {
   // wat gaat er open als dit project klaar is?
   const unlocks: Record<string, string[]> = {};
   for (const id of ids) {
-    unlocks[id] = projects[id].status === 'klaar' ? [] : dependents[id].filter((dep) => {
-      const p = projects[dep];
-      if (state[dep] !== 'op_slot') return false;
-      const hard = validDeps(p, projects).filter((d) => d.kind === 'hard');
-      return hard.some((d) => d.id === id) && hard.every((d) => d.id === id || projects[d.id].status === 'klaar');
-    });
+    unlocks[id] = projects[id].status === 'klaar' ? [] : dependents[id].filter((dep) =>
+      state[dep] === 'op_slot' && validDeps(projects[dep], projects).some((d) => d.kind === 'hard' && d.id === id) && hardOk(dep, id));
   }
 
-  // route naar doel
+  // route naar doel (afgevallen takken tellen niet mee)
   const route = new Set<string>();
   const goal = data.goalId && projects[data.goalId] ? data.goalId : undefined;
   if (goal) {
     const stack = [goal];
     while (stack.length) {
       const cur = stack.pop()!;
-      if (route.has(cur) || projects[cur].status === 'klaar') continue;
+      if (route.has(cur) || projects[cur].status === 'klaar' || (cur !== goal && dead.has(cur))) continue;
       route.add(cur);
       for (const d of validDeps(projects[cur], projects)) stack.push(d.id);
     }
@@ -300,7 +373,7 @@ export function derive(data: AppData): Derived {
     const stack = [goal];
     while (stack.length) {
       const cur = stack.pop()!;
-      if (routeAll.has(cur)) continue;
+      if (routeAll.has(cur) || (cur !== goal && dead.has(cur))) continue;
       routeAll.add(cur);
       for (const d of validDeps(projects[cur], projects)) stack.push(d.id);
     }
@@ -313,7 +386,7 @@ export function derive(data: AppData): Derived {
 
   const points = ids.filter((i) => projects[i].status === 'klaar').reduce((s, i) => s + pointsFor(projects[i]), 0);
 
-  return { state, depth, trajectOf, trajecten, losse, dependents, unlocks, route, routeSteps, routeCost, points, level: levelFor(points) };
+  return { state, depth, trajectOf, trajecten, losse, dependents, unlocks, route, routeSteps, routeCost, points, level: levelFor(points), alt: { rootOf, members, chosen, dead } };
 }
 
 /** Sortering voor "Beste keuze eerst" op het Nu-scherm. */

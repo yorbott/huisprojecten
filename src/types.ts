@@ -58,6 +58,10 @@ export interface Project {
   notes: string;
   variants: Variant[];
   chosenVariantId?: string;
+  /** experimenteel: dit project is een alternatief voor project `alternativeOf` (je doet het een óf het ander) */
+  alternativeOf?: string;
+  /** experimenteel, alleen op het eerste project van een keuzepunt: welk alternatief je kiest */
+  altChosenId?: string;
   createdAt: number;
   updatedAt: number;
   startedAt?: number;
@@ -94,4 +98,5 @@ export interface AppData {
   goalAt?: number;
 }
 
-export type ProjectState = 'klaar' | 'bezig' | 'beschikbaar' | 'op_slot';
+/** afgevallen = experimenteel: niet gekozen bij een keuzepunt, of hoort bij een tak die afviel */
+export type ProjectState = 'klaar' | 'bezig' | 'beschikbaar' | 'op_slot' | 'afgevallen';

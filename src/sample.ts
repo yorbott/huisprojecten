@@ -77,6 +77,11 @@ export function sampleData(): AppData {
         { id: 'k2', title: 'Keuken vervangen', photos: [], pros: ['Nieuwe indeling met kookeiland', 'Nieuwe apparatuur'], cons: ['Weken zonder keuken', 'Flinke investering'], notes: '', effort: 'XL', impact: 5, costMin: 9000, costMax: 15000, createdAt: Date.now() },
       ],
     }),
+    // experimenteel keuzepunt: vloerverwarming óf nieuwe radiatoren
+    p('s-vloerverw', 'Vloerverwarming woonkamer', 'Woonkamer', 'open', 'XL', 5, [4000, 6500], [], { doer: 'vakman' }),
+    p('s-radiator', 'Radiatoren vervangen', 'Woonkamer', 'open', 'M', 3, [900, 1600], [], { doer: 'vakman', alternativeOf: 's-vloerverw' }),
+    p('s-vloer', 'Nieuwe vloer woonkamer', 'Woonkamer', 'open', 'L', 4, [2500, 4000], [['s-vloerverw', 'hard']]),
+    p('s-schilder-wk', 'Woonkamer schilderen', 'Woonkamer', 'open', 'M', 3, [200, 350], [['s-vloerverw', 'hard'], ['s-radiator', 'hard']], { doer: 'zelf' }),
     p('s-glas', 'HR++ glas woonkamer', 'Woonkamer', 'open', 'S', 5, [900, 1400], [], { doer: 'vakman' }),
     p('s-warmtepomp', 'Hybride warmtepomp', 'Heel het huis', 'open', 'XL', 5, [3500, 6000], [['s-glas', 'soft']], { doer: 'vakman' }),
     p('s-gang', 'Gang en trap schilderen', 'Gang en trap', 'open', 'M', 3, [150, 250], [], { doer: 'zelf' }),

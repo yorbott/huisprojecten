@@ -55,6 +55,7 @@ export const STATE_LABEL: Record<ProjectState, string> = {
   bezig: 'Bezig',
   op_slot: 'Wacht',
   klaar: 'Klaar',
+  afgevallen: 'Afgevallen',
 };
 
 export const EFFORT_HINT: Record<string, string> = {
@@ -71,6 +72,7 @@ export const STATE_CHIP: Record<ProjectState, string> = {
   bezig: 'orange',
   beschikbaar: 'blue',
   op_slot: 'grey',
+  afgevallen: 'grey',
 };
 
 /** Animatie bij het sluiten: zet `leaving`, roep na de animatie onDone aan. */
@@ -202,6 +204,15 @@ export function SwipeRow({ children, actions, className = 'row' }: { children: R
   );
 }
 
+/** Schakelaar zoals in iOS Instellingen. */
+export function Switch({ on, onChange, label }: { on: boolean; onChange: (on: boolean) => void; label: string }) {
+  return (
+    <button role="switch" aria-checked={on} aria-label={label} className={`switch${on ? ' on' : ''}`} onClick={() => onChange(!on)}>
+      <span />
+    </button>
+  );
+}
+
 export function formatDate(ts: number) {
   return new Date(ts).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', year: new Date(ts).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 }
@@ -306,11 +317,11 @@ export function Glyph({ name, size = 20, stroke = 2 }: { name: string; size?: nu
 
 /** Gekleurd tegeltje met icoon, zoals in Instellingen. Optioneel met statusbolletje rechtsonder. */
 export function ProjectIcon({ p, size = 32, state }: { p: Pick<Project, 'icon' | 'title' | 'room'>; size?: number; state?: ProjectState }) {
-  const done = state === 'klaar';
+  const done = state === 'klaar' || state === 'afgevallen';
   return (
-    <span className="p-icon" style={{ width: size, height: size, borderRadius: size * 0.27, background: done ? 'var(--fill)' : roomColor(p.room), color: done ? 'var(--text-2)' : '#fff' }}>
+    <span className={`p-icon${state === 'afgevallen' ? ' gone' : ''}`} style={{ width: size, height: size, borderRadius: size * 0.27, background: done ? 'var(--fill)' : roomColor(p.room), color: done ? 'var(--text-2)' : '#fff' }}>
       <Glyph name={iconOf(p)} size={Math.round(size * 0.58)} stroke={size >= 44 ? 1.9 : 2.1} />
-      {state && state !== 'beschikbaar' && (
+      {state && state !== 'beschikbaar' && state !== 'afgevallen' && (
         <span className={`p-badge ${state}`}>
           {state === 'klaar' && <Icon name="check" size={9} stroke={4} />}
           {state === 'op_slot' && <Icon name="lock" size={8} stroke={3} />}

@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useRef, useState, type TouchEvent } from 'react';
 import { chosenVariant, estimate, formatEuro, formatRange, pointsFor, pointsRange } from '../logic';
 import {
-  addQuote, addStep, chooseVariant, deleteProject, removeQuote, removeStep, reopenProject, setGoal, startProject, toggleStep, updateProject, useData, useDerived,
+  addQuote, addStep, chooseAlternative, chooseVariant, deleteProject, removeQuote, removeStep, reopenProject, setGoal, startProject, toggleStep, updateProject, useData, useDerived,
 } from '../store';
 import { ActionSheet, formatDate, Icon, parseEuro, ProjectIcon, STATE_CHIP, STATE_LABEL, SwipeRow, toast, useClosing } from '../ui';
 import type { Nav } from '../App';
 import { letter, VariantsSection } from './Variants';
+import { useExperimental } from '../flags';
 
 export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: Nav; onBack: () => void; depth?: number }) {
   const data = useData();
@@ -40,10 +41,18 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
   const pointsText = pr && pr.min !== pr.max ? `+${pr.min}–${pr.max} punten` : `+${pointsFor(p)} punten`;
   // eerst kiezen welke variant je gaat doen, dan pas starten
   const needsChoice = p.variants.length >= 2 && !p.chosenVariantId;
-  const start = () => { startProject(id); toast('Project gestart'); };
+  const exp = useExperimental();
+  const altRootId = d.alt.rootOf[id];
+  const altGroup = exp ? d.alt.members[altRootId] : undefined;
+  const altChosen = altGroup ? d.alt.chosen[altRootId] : undefined;
+  // starten = kiezen: bij een keuzepunt vallen de andere alternatieven dan af
+  const claim = () => { if (altGroup && !altChosen) chooseAlternative(id, id); };
+  const start = () => { claim(); startProject(id); toast(altGroup && !altChosen ? 'Gestart; de andere keuze valt af' : 'Project gestart'); };
   const stepsDone = p.steps.filter((s) => s.done).length;
   const waitingOn = p.deps.filter((x) => data.projects[x.id]);
-  const blockers = waitingOn.filter((x) => x.kind === 'hard' && data.projects[x.id].status !== 'klaar');
+  const blockers = waitingOn.filter((x) => x.kind === 'hard' && data.projects[x.id].status !== 'klaar' && !d.alt.dead.has(x.id)
+    && !waitingOn.some((y) => y.kind === 'hard' && y.id !== x.id && d.alt.rootOf[y.id] === d.alt.rootOf[x.id] && data.projects[y.id].status === 'klaar'));
+  const deadDeps = waitingOn.filter((x) => x.kind === 'hard' && d.alt.dead.has(x.id));
   const otherDeps = waitingOn.filter((x) => !blockers.includes(x));
   const dependents = d.dependents[id];
   const isGoal = data.goalId === id;
@@ -212,12 +221,59 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
             <div>{blockers.map((x) => depRow(x.id, STATE_LABEL[d.state[x.id]]))}</div>
           </div>
         )}
+        {state === 'afgevallen' && (
+          <div className="card status-card wait">
+            {altGroup && altChosen && altChosen !== id ? (
+              <div className="status-title" style={{ justifyContent: 'space-between' }}>
+                <span>Afgevallen · je koos {data.projects[altChosen].title}</span>
+                <button className="link-btn" style={{ fontSize: 14, fontWeight: 600 }} onClick={() => { chooseAlternative(id, id); toast('Toch dit gekozen'); }}>Toch dit kiezen</button>
+              </div>
+            ) : (
+              <>
+                <div className="status-title">Valt af, want dit hoort bij een keuze die je niet maakte</div>
+                <div>{deadDeps.map((x) => depRow(x.id, 'Afgevallen'))}</div>
+              </>
+            )}
+          </div>
+        )}
         {state === 'klaar' && (
           <div className="card status-card done">
             <div className="status-title" style={{ justifyContent: 'space-between' }}>
               <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Icon name="check" size={16} stroke={3} />Klaar{p.completedAt ? ` op ${formatDate(p.completedAt)}` : ''}{p.completedBy ? ` · ${p.completedBy}` : ''}</span>
               <button className="link-btn" style={{ fontSize: 14, fontWeight: 600 }} onClick={() => { reopenProject(id); toast('Project staat weer open'); }}>Niet klaar</button>
             </div>
+          </div>
+        )}
+
+        {altGroup && (
+          <div className="section">
+            <div className="section-head"><span className="section-label">Keuzepunt</span><span className="exp-badge">EXPERIMENTEEL</span></div>
+            <div className="list alt-card">
+              {altGroup.map((m, i) => {
+                const mp = data.projects[m];
+                const isMe = m === id;
+                return (
+                  <Fragment key={m}>
+                    {i > 0 && <div style={{ display: 'flex', justifyContent: 'center', margin: '-2px 0' }}><span className="or-pill">OF</span></div>}
+                    <button className={`row${isMe ? '' : ' tappable'}${d.state[m] === 'afgevallen' ? ' gone' : ''}`} onClick={() => !isMe && nav.openProject(m)}>
+                      <ProjectIcon p={mp} size={30} state={d.state[m]} />
+                      <span className="row-main">
+                        <span style={{ fontSize: 15, fontWeight: isMe ? 600 : 400 }}>{mp.title}{isMe ? ' (dit project)' : ''}</span>
+                        <span className="row-sub">{altChosen === m ? 'Gekozen' : altChosen ? 'Afgevallen' : `${STATE_LABEL[d.state[m]]} · nog niet gekozen`}</span>
+                      </span>
+                      {altChosen === m && <span style={{ color: 'var(--green)' }}><Icon name="check" size={18} stroke={3} /></span>}
+                      {!isMe && <span className="chev"><Icon name="chevronRight" size={14} stroke={2.5} /></span>}
+                    </button>
+                  </Fragment>
+                );
+              })}
+            </div>
+            {!altChosen ? (
+              <button className="btn secondary" style={{ height: 44, fontSize: 15 }} onClick={() => { chooseAlternative(id, id); toast('Gekozen; de rest valt af'); }}>Kies {p.title}</button>
+            ) : altChosen === id && p.status === 'open' ? (
+              <button className="link-btn" style={{ fontSize: 14, alignSelf: 'flex-start', padding: '0 4px' }} onClick={() => chooseAlternative(id, undefined)}>Keuze ongedaan maken</button>
+            ) : null}
+            <span className="row-sub" style={{ padding: '0 4px', fontSize: 13 }}>Je doet er één van. Wat je niet kiest, en alles wat daarop volgt, valt af.</span>
           </div>
         )}
 
@@ -250,7 +306,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
           onClose={() => setChoosing(false)}
           title="Welke variant ga je doen?"
           actions={[
-            ...p.variants.map((v, i) => ({ label: `${letter(i)} · ${v.title || 'Nog zonder naam'}`, onClick: () => { chooseVariant(id, v.id); startProject(id); toast(`Gestart met variant ${letter(i)}`); } })),
+            ...p.variants.map((v, i) => ({ label: `${letter(i)} · ${v.title || 'Nog zonder naam'}`, onClick: () => { claim(); chooseVariant(id, v.id); startProject(id); toast(`Gestart met variant ${letter(i)}`); } })),
             { label: 'Later kiezen', onClick: start },
           ]}
         />
@@ -259,6 +315,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
         <ActionSheet
           onClose={() => setMenu(false)}
           actions={[
+            ...(exp ? [{ label: altGroup ? 'Nog een alternatief toevoegen' : 'Alternatief toevoegen', onClick: () => nav.openNew({ alternativeOf: id, room: p.room, deps: p.deps }) }] : []),
             isGoal ? { label: 'Niet meer als doel', onClick: () => setGoal(undefined) } : { label: 'Instellen als doel', onClick: () => { setGoal(id); toast('Doel ingesteld'); } },
             ...(state === 'klaar' ? [{ label: 'Markeer als niet klaar', onClick: () => { reopenProject(id); toast('Project staat weer open'); } }] : []),
             { label: 'Verwijderen', destructive: true, onClick: () => { deleteProject(id); toast('Project verwijderd'); } },
