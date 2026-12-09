@@ -281,7 +281,6 @@ function TrajectTree({ t, nav }: { t: Traject; nav: Nav }) {
       orPills.push({ key: `${a}-${b}`, x: (x1 + x2) / 2, y: top(r) + NODE_H / 2, x1, x2 });
     }
   });
-  const hasGone = ids.some((i) => d.state[i] === 'afgevallen');
   // breder dan het scherm? Begin dan in het midden, je kunt opzij vegen
   const scrollRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { const el = scrollRef.current; if (el) el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2; }, [width]);
@@ -313,12 +312,6 @@ function TrajectTree({ t, nav }: { t: Traject; nav: Nav }) {
           })}
           {orPills.map((o) => <span key={o.key} className="or-pill" style={{ left: o.x, top: o.y }}>OF</span>)}
         </div>
-      </div>
-      <div className="tree-legend">
-        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 12, height: 12, borderRadius: 4, boxShadow: 'inset 0 0 0 1.5px var(--accent)' }} />Kan nu</span>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><svg width="18" height="4" aria-hidden="true"><line x1="1" y1="2" x2="17" y2="2" stroke="var(--text-2)" strokeWidth="2" strokeDasharray="3 3" strokeLinecap="round" /></svg>Liefst eerst</span>
-        {orPills.length > 0 && <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span className="or-pill" style={{ fontSize: 9, padding: '1px 5px' }}>OF</span>Kies er één</span>}
-        {hasGone && <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 12, height: 12, borderRadius: 4, boxShadow: 'inset 0 0 0 1.5px var(--sep)', opacity: 0.6 }} />Afgevallen</span>}
       </div>
     </div>
   );
@@ -519,7 +512,7 @@ function Matrix({ nav }: { nav: Nav }) {
               >
                 <span className="row-main">
                   <span style={{ fontSize: 14, fontWeight: 600 }}>{v ? v.title || `Variant ${letter(e.vi!)}` : p.title}</span>
-                  <span className="row-sub">{v ? `${nameWithRoom(p)} · nog kiezen` : [roomOf(p), axis === 'kosten' && e.cost != null ? formatRange(estimate(p)) : STATE_LABEL[d.state[e.id]]].filter(Boolean).join(' · ')} · tik om te openen</span>
+                  <span className="row-sub">{v ? `${nameWithRoom(p)} · nog kiezen` : [roomOf(p), axis === 'kosten' && e.cost != null ? formatRange(estimate(p)) : STATE_LABEL[d.state[e.id]]].filter(Boolean).join(' · ')}</span>
                 </span>
                 <Icon name="chevronRight" size={14} stroke={2.5} />
               </button>
