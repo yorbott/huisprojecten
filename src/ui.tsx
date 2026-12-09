@@ -103,13 +103,14 @@ export interface Action {
   destructive?: boolean;
 }
 
-export function ActionSheet({ actions, onClose }: { actions: Action[]; onClose: () => void }) {
+export function ActionSheet({ actions, onClose, title }: { actions: Action[]; onClose: () => void; title?: string }) {
   const { leaving, close } = useClosing(onClose, 200);
   return (
     <>
       <div className={`sheet-backdrop${leaving ? ' leaving' : ''}`} onClick={close} />
       <div className="action-sheet" style={leaving ? { animation: 'sheet-down 0.2s ease-in forwards' } : undefined}>
         <div className="action-group">
+          {title && <div className="action-title">{title}</div>}
           {actions.map((a) => (
             <button key={a.label} className={a.destructive ? 'destructive' : ''} onClick={() => { close(); window.setTimeout(a.onClick, 200); }}>
               {a.label}

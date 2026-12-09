@@ -71,6 +71,12 @@ export function sampleData(): AppData {
     }),
     p('s-zolder-vloer', 'Zoldervloer leggen', 'Zolder', 'open', 'M', 4, [700, 1200], [['s-zolder-iso', 'hard']]),
     p('s-zolder-kamer', 'Zolderslaapkamer inrichten', 'Zolder', 'open', 'M', 4, [1000, 1500], [['s-zolder-vloer', 'hard']]),
+    p('s-keuken', 'Keuken vernieuwen', 'Keuken', 'open', 'L', 4, undefined, [], {
+      variants: [
+        { id: 'k1', title: 'Keuken wrappen', photos: [], pros: ['Snel klaar, in een weekend', 'Weinig rommel'], cons: ['Indeling blijft hetzelfde'], notes: '', effort: 'M', impact: 3, costMin: 800, costMax: 1500, createdAt: Date.now() },
+        { id: 'k2', title: 'Keuken vervangen', photos: [], pros: ['Nieuwe indeling met kookeiland', 'Nieuwe apparatuur'], cons: ['Weken zonder keuken', 'Flinke investering'], notes: '', effort: 'XL', impact: 5, costMin: 9000, costMax: 15000, createdAt: Date.now() },
+      ],
+    }),
     p('s-glas', 'HR++ glas woonkamer', 'Woonkamer', 'open', 'S', 5, [900, 1400], [], { doer: 'vakman' }),
     p('s-warmtepomp', 'Hybride warmtepomp', 'Heel het huis', 'open', 'XL', 5, [3500, 6000], [['s-glas', 'soft']], { doer: 'vakman' }),
     p('s-gang', 'Gang en trap schilderen', 'Gang en trap', 'open', 'M', 3, [150, 250], [], { doer: 'zelf' }),
