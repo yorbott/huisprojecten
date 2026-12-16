@@ -32,7 +32,14 @@ window.addEventListener('resize', syncViewport);
 
 createRoot(document.getElementById('root')!).render(<App />);
 // geen 'Vul contact automatisch in' boven het toetsenbord: dit zijn geen adresvelden
-const noAutofill = (root: ParentNode) => root.querySelectorAll('input:not([autocomplete]), textarea:not([autocomplete])').forEach((el) => el.setAttribute('autocomplete', 'off'));
+// Safari negeert autocomplete="off" voor contactgegevens, maar biedt nooit AutoFill aan bij velden
+// waarvan de naam 'search' bevat. Daarom krijgt elk tekstveld zo'n naam (zonder dat het een zoekveld wordt).
+const noAutofill = (root: ParentNode) => root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input:not([data-af]), textarea:not([data-af])').forEach((el) => {
+  el.setAttribute('data-af', '');
+  if (el instanceof HTMLInputElement && ['file', 'checkbox', 'radio', 'range', 'hidden'].includes(el.type)) return;
+  if (!el.hasAttribute('autocomplete')) el.setAttribute('autocomplete', 'off');
+  if (!el.name) el.name = `search_${el.id || 'veld'}`;
+});
 new MutationObserver(() => noAutofill(document)).observe(document.body, { childList: true, subtree: true });
 
 loadData().then(() => {
