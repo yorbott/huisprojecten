@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { bestScore, estimate, formatRange, isForMe, nameWithRoom, roomOf, whoLabel, type Derived } from '../logic';
+import { bestScore, estimate, formatRange, isForMe, isRecurring, nameWithRoom, repeatLabel, roomOf, whoLabel, type Derived } from '../logic';
 import { dismissUnlock, getActor, replaceAll, useData, useDerived } from '../store';
 import { useSyncConfig } from '../sync';
 import { BudgetCard, BudgetSheet } from './Budget';
@@ -23,7 +23,9 @@ export function ProjectCard({ p, d, nav, nextOnRoute }: { p: Project; d: Derived
         </span>
         <span className="chev"><Icon name="chevronRight" size={16} stroke={2.5} /></span>
       </div>
-      {nextOnRoute ? (
+      {isRecurring(p) ? (
+        <span className="hint orange"><Icon name="repeat" size={13} stroke={2.4} />Onderhoud · {repeatLabel(p.repeatMonths)}</span>
+      ) : nextOnRoute ? (
         <span className="hint blue"><Icon name="flag" size={13} stroke={2.4} />Volgende stap naar je doel</span>
       ) : unlocks > 0 ? (
         <span className="hint orange"><Icon name="unlock" size={13} stroke={2.4} />Maakt {unlocks} {unlocks === 1 ? 'project' : 'projecten'} vrij</span>

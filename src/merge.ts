@@ -8,7 +8,7 @@ import type { AppData, Idea, Project } from './types';
 
 const SKIP = new Set(['id', 'fieldTimes', 'updatedAt', 'removed']);
 /** Lijstjes die per stuk worden samengevoegd, zodat twee mensen tegelijk verschillende stappen kunnen afvinken. */
-export const LIST_KEYS = ['steps', 'quotes', 'variants', 'photos'] as const;
+export const LIST_KEYS = ['steps', 'quotes', 'variants', 'photos', 'log'] as const;
 const LISTS = new Set<string>(LIST_KEYS);
 const timeOf = (p: Project, field: string) => p.fieldTimes?.[field] ?? p.updatedAt ?? 0;
 

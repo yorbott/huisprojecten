@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { effortOf, estimate, formatRange, impactOf, nameWithRoom, pendingChoice, roomOf, variantEstimate, type Derived, type Traject } from '../logic';
-import { renameRoom, setGoal, setHideDone, useData, useDerived, useHideDone } from '../store';
+import { dueText, effortOf, estimate, formatRange, impactOf, isRecurring, nameWithRoom, repeatLabel, pendingChoice, roomOf, variantEstimate, type Derived, type Traject } from '../logic';
+import { createProject, renameRoom, setGoal, setHideDone, useData, useDerived, useHideDone } from '../store';
 import type { AppData, Effort } from '../types';
 import { letter } from './Variants';
 import { useExperimental } from '../flags';
@@ -13,6 +13,10 @@ export function subFor(id: string, data: AppData, d: Derived): string {
   const s = d.state[id];
   const group = d.alt.members[d.alt.rootOf[id]];
   const chosen = d.alt.chosen[d.alt.rootOf[id]];
+  if (isRecurring(p)) {
+    if (s === 'klaar') return `Klaar · volgende keer ${p.dueAt ? dueText(p.dueAt) : 'nog niet gepland'}`;
+    if (s === 'beschikbaar') return `Aan de beurt · ${repeatLabel(p.repeatMonths)}`;
+  }
   if (s === 'afgevallen') return group && chosen && chosen !== id ? `Afgevallen · je koos ${nameWithRoom(data.projects[chosen])}` : 'Afgevallen · hoort bij een keuze die je niet maakte';
   if (s === 'beschikbaar' && group && !chosen) return `Kan nu · of ${group.filter((m) => m !== id).map((m) => nameWithRoom(data.projects[m])).join(' of ')}`;
   if (s === 'klaar') return ['Klaar', p.actualCost != null ? formatRange({ min: p.actualCost, max: p.actualCost }) : ''].filter(Boolean).join(' · ');
@@ -451,6 +455,60 @@ function LosseKlussen({ nav }: { nav: Nav }) {
   );
 }
 
+/** Veelvoorkomend onderhoud, met één tik toe te voegen. */
+const MAINTENANCE = [
+  { title: 'Cv-ketel onderhoud', months: 12, room: 'Heel het huis', doer: 'vakman' as const, icon: 'Heater' },
+  { title: 'Rookmelders testen', months: 6, room: 'Heel het huis', icon: 'AlarmSmoke' },
+  { title: 'Dakgoten schoonmaken', months: 12, room: 'Heel het huis', icon: 'CloudRain' },
+  { title: 'Kitranden nakijken', months: 12, room: 'Badkamer', icon: 'Droplets' },
+  { title: 'Ventilatieroosters schoonmaken', months: 6, room: 'Heel het huis', icon: 'Fan' },
+  { title: 'Afvoeren ontstoppen', months: 6, room: 'Keuken', icon: 'Waves' },
+  { title: 'Schoorsteen vegen', months: 12, room: 'Woonkamer', doer: 'vakman' as const, icon: 'FlameKindling' },
+];
+
+/** Terugkerend onderhoud: wat aan de beurt is bovenaan, daarna op datum. */
+function Onderhoud({ nav }: { nav: Nav }) {
+  const data = useData();
+  const [open, setOpen] = useState(false);
+  const list = Object.values(data.projects).filter(isRecurring)
+    .sort((a, b) => Number(b.status !== 'klaar') - Number(a.status !== 'klaar') || (a.dueAt ?? 0) - (b.dueAt ?? 0));
+  const due = list.filter((p) => p.status !== 'klaar');
+  const next = list.find((p) => p.status === 'klaar' && p.dueAt);
+  const existing = new Set(list.map((p) => p.title.toLowerCase()));
+  const suggestions = MAINTENANCE.filter((m) => !existing.has(m.title.toLowerCase()));
+  const sub = !list.length ? 'Cv-ketel, rookmelders, dakgoten…'
+    : [due.length ? `${due.length} aan de beurt` : '', next ? `volgende: ${next.title} ${dueText(next.dueAt!)}` : ''].filter(Boolean).join(' · ');
+  return (
+    <div className="card traject-card">
+      <button className="traject-head tappable" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span className="row-main" style={{ gap: 2 }}>
+          <span style={{ fontSize: 16, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>Onderhoud{due.length > 0 && <span className="count-badge">{due.length}</span>}</span>
+          <span className="row-sub" style={{ fontSize: 13 }}>{sub}</span>
+        </span>
+        <span className={`collapse-btn${open ? ' open' : ''}`}><Icon name="chevronDown" size={16} stroke={2.5} /></span>
+      </button>
+      {open && (
+        <div className="traject-body fade-in">
+          {list.map((p) => <Row key={p.id} id={p.id} nav={nav} />)}
+          {suggestions.length > 0 && (
+            <div className="maint-suggest">
+              <span className="row-sub" style={{ fontSize: 13 }}>{list.length ? 'Meer toevoegen' : 'Snel toevoegen'}</span>
+              <div className="chips">
+                {suggestions.map((m) => (
+                  <button key={m.title} className="chip on-bg tappable" onClick={() => createProject({ title: m.title, room: m.room, icon: m.icon, repeatMonths: m.months, effort: 'S', impact: 3, deps: [], ...(m.doer ? { doer: m.doer } : {}) })}>
+                    + {m.title}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <button className="link-btn" style={{ fontSize: 15, textAlign: 'left', padding: '10px 0' }} onClick={() => nav.openNew({ repeatMonths: 12, room: 'Heel het huis' })}>Eigen onderhoud toevoegen</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Trajecten({ nav }: { nav: Nav }) {
   const d = useDerived();
   const hide = useHideDone();
@@ -469,6 +527,7 @@ function Trajecten({ nav }: { nav: Nav }) {
       )}
       {active.map((t) => <TrajectCard key={t.id} t={t} nav={nav} />)}
       {d.losse.some((i) => !(goalActive && i === data.goalId)) && <LosseKlussen nav={nav} />}
+      <Onderhoud nav={nav} />
       {!hide && finished.map((t) => <TrajectCard key={t.id} t={t} nav={nav} />)}
       <HiddenNote />
       {d.trajecten.length === 0 && (
@@ -519,7 +578,7 @@ function Matrix({ nav }: { nav: Nav }) {
   const setAxis = (a: Axis) => { setAxisState(a); setPicked(undefined); try { localStorage.setItem(AXIS_KEY, a); } catch { /* niet beschikbaar */ } };
 
   const projects = Object.values(data.projects)
-    .filter((p) => p.status !== 'klaar' && d.state[p.id] !== 'afgevallen' && (!onlyOpen || d.state[p.id] !== 'op_slot'))
+    .filter((p) => p.status !== 'klaar' && !isRecurring(p) && d.state[p.id] !== 'afgevallen' && (!onlyOpen || d.state[p.id] !== 'op_slot'))
     .sort((a, b) => (impactOf(b) ?? 3) - (impactOf(a) ?? 3) || EFFORTS.indexOf(effortOf(a) ?? 'M') - EFFORTS.indexOf(effortOf(b) ?? 'M') || a.title.localeCompare(b.title, 'nl'));
   const mid = (r?: { min: number; max: number }) => (r ? (r.min + r.max) / 2 : undefined);
   // nog niet gekozen tussen varianten met een eigen inschatting? Dan krijgt elke variant een eigen bolletje
@@ -726,6 +785,29 @@ export function PlanScreen({ nav }: { nav: Nav }) {
   );
 }
 
+/**
+ * Zoeken in naam, ruimte, notities, stappen, offertes en varianten; ook afgeronde projecten.
+ * Treffers in de naam eerst; anders staat erbij waar het gevonden is.
+ */
+function searchProjects(data: AppData, query: string): { id: string; where: string }[] {
+  const norm = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const words = norm(query).split(/\s+/).filter(Boolean);
+  const hits: { id: string; where: string; score: number }[] = [];
+  for (const p of Object.values(data.projects)) {
+    const fields: [string, string, number][] = [
+      ['', p.title, 3], ['', p.room, 2], ['in notities', p.notes, 1],
+      ['in stappen', p.steps.map((x) => x.title).join(' '), 1],
+      ['in offertes', p.quotes.map((x) => `${x.party} ${x.note ?? ''} ${x.contact ?? ''}`).join(' '), 1],
+      ['in ontwerp', p.variants.map((v) => `${v.title} ${v.notes} ${v.pros.join(' ')} ${v.cons.join(' ')}`).join(' '), 1],
+    ];
+    const all = norm(fields.map((f) => f[1]).join(' '));
+    if (!words.every((w) => all.includes(w))) continue;
+    const best = fields.filter((f) => words.some((w) => norm(f[1]).includes(w))).sort((a, b) => b[2] - a[2])[0];
+    hits.push({ id: p.id, where: best?.[0] ?? '', score: (best?.[2] ?? 0) * 10 + (norm(p.title).startsWith(words[0]) ? 5 : 0) + (p.status !== 'klaar' ? 1 : 0) });
+  }
+  return hits.sort((a, b) => b.score - a.score || data.projects[a.id].title.localeCompare(data.projects[b.id].title, 'nl')).map(({ id, where }) => ({ id, where }));
+}
+
 /** Ruimte hernoemen; geldt voor alle projecten in die ruimte. */
 function RoomSheet({ room, onClose }: { room: string; onClose: () => void }) {
   const data = useData();
@@ -764,8 +846,10 @@ function RoomSheet({ room, onClose }: { room: string; onClose: () => void }) {
 export function RuimtesScreen({ nav }: { nav: Nav }) {
   const data = useData();
   const [renaming, setRenaming] = useState<string>();
+  const [query, setQuery] = useState('');
   const d = useDerived();
   const hide = useHideDone();
+  const results = query.trim() ? searchProjects(data, query) : undefined;
   const groups = new Map<string, string[]>();
   for (const p of Object.values(data.projects)) {
     if (hide && p.status === 'klaar') continue;
@@ -776,6 +860,28 @@ export function RuimtesScreen({ nav }: { nav: Nav }) {
   const order = ['bezig', 'beschikbaar', 'op_slot', 'klaar', 'afgevallen'];
   return (
     <ScreenShell title="Ruimtes" left={<DoneFilterButton />} right={<button className="icon-btn filled" aria-label="Nieuw project" onClick={() => nav.openNew()}><Icon name="plus" size={18} stroke={2.5} /></button>}>
+      <div className="find-bar">
+        <Icon name="search" size={17} />
+        <input className="search-field" type="search" placeholder="Zoek in projecten" value={query} onChange={(e) => setQuery(e.target.value)} enterKeyHint="search" aria-label="Zoek in projecten" />
+        {query && <button className="search-clear" aria-label="Wis zoekopdracht" onClick={() => setQuery('')}><Icon name="close" size={12} stroke={3} /></button>}
+      </div>
+      {results ? (
+        <div className="stack" style={{ marginTop: 10 }}>
+          {results.length ? (
+            <div className="list">
+              {results.map(({ id, where }) => (
+                <button key={id} className="row tappable" onClick={() => nav.openProject(id)}>
+                  <ProjectIcon p={data.projects[id]} size={32} state={d.state[id]} />
+                  <span className="row-main">
+                    <span className="row-title">{data.projects[id].title}</span>
+                    <span className="row-sub">{[data.projects[id].room, STATE_LABEL[d.state[id]], where].filter(Boolean).join(' · ')}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : <div className="empty"><p>Niets gevonden voor “{query.trim()}”.</p></div>}
+        </div>
+      ) : (
       <div className="stack" style={{ marginTop: 14 }}>
         {rooms.length === 0 && <div className="empty"><p>{Object.keys(data.projects).length ? 'Alles is klaar. Goed bezig!' : 'Nog geen projecten.'}</p></div>}
         {rooms.map((r) => {
@@ -794,6 +900,7 @@ export function RuimtesScreen({ nav }: { nav: Nav }) {
         })}
         <HiddenNote />
       </div>
+      )}
       {renaming && <RoomSheet room={renaming} onClose={() => setRenaming(undefined)} />}
     </ScreenShell>
   );

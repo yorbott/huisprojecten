@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { canonical, mergeData, toShared } from './merge';
-import { applyRemote, getData, getPhoto, onLocalChange, photosOf, putPhoto, replacePhotoRefs, setActor, setClockOffset } from './store';
+import { applyRemote, deletePhoto, getData, getPhoto, onLocalChange, photosOf, putPhoto, replacePhotoRefs, setActor, setClockOffset } from './store';
 import type { AppData } from './types';
 import { toast } from './ui';
 
@@ -119,6 +119,40 @@ async function putRemote(cfg: SyncConfig, text: string, sha: string | undefined)
 
 /* ---------- Foto's ---------- */
 
+/**
+ * Foto's die nergens meer gebruikt worden, verdwijnen ook van GitHub. Pas als een foto minstens een dag
+ * ongebruikt is: zo kan de ander rustig een nieuwe foto uploaden voordat de gegevens die ernaar verwijzen
+ * aankomen, en blijft 'Herstel' na verwijderen werken. Hooguit een paar keer per dag.
+ */
+const CLEAN_KEY = 'huisprojecten-foto-opruimen';
+const CLEAN_EVERY = 6 * 3600_000;
+const UNUSED_FOR = 24 * 3600_000;
+async function cleanupPhotos(cfg: SyncConfig) {
+  let state: { last: number; seen: Record<string, number> };
+  try { state = JSON.parse(localStorage.getItem(CLEAN_KEY) ?? '') as typeof state; } catch { state = { last: 0, seen: {} }; }
+  state.seen ??= {};
+  if (Date.now() - (state.last ?? 0) < CLEAN_EVERY) return;
+  const res = await gh(cfg, '/contents/photos');
+  if (res.status === 404) { state.last = Date.now(); localStorage.setItem(CLEAN_KEY, JSON.stringify(state)); return; }
+  if (!res.ok) return;
+  const list = (await res.json()) as { path: string; sha: string; type: string }[];
+  const used = new Set(Object.values(getData().projects).flatMap(photosOf));
+  const seen: Record<string, number> = {};
+  for (const f of list) {
+    if (f.type !== 'file' || used.has(f.path)) continue;
+    const since = state.seen[f.path] ?? Date.now();
+    if (Date.now() - since < UNUSED_FOR) { seen[f.path] = since; continue; }
+    const del = await gh(cfg, `/contents/${encodePath(f.path)}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'Ongebruikte foto opgeruimd', sha: f.sha }),
+    });
+    if (del.ok || del.status === 404) { photoMemory.delete(f.path); await deletePhoto(f.path); }
+    else seen[f.path] = since;
+  }
+  localStorage.setItem(CLEAN_KEY, JSON.stringify({ last: Date.now(), seen }));
+}
+
 async function sha1(text: string) {
   const buf = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(text));
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -211,6 +245,8 @@ export async function syncNow() {
       if (await putRemote(cfg, out, remote?.sha)) break;
     }
     setStatus({ state: 'ok', last: Date.now() });
+    // opruimen mag nooit het bijwerken in de weg zitten
+    try { await cleanupPhotos(cfg); } catch { /* volgende keer */ }
   } catch (e) {
     setStatus({ ...status, state: 'fout', error: e instanceof SyncError ? e.message : 'Er ging iets mis bij het bijwerken.' });
   } finally {

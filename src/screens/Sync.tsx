@@ -4,6 +4,7 @@ import QRErrorCorrectLevel from 'qrcode-terminal/vendor/QRCode/QRErrorCorrectLev
 import { connect, disconnect, pairCode, pairLink, readPairCode, setName, SyncError, syncNow, timeAgo, useSyncConfig, useSyncStatus } from '../sync';
 import { Icon, Sheet, toast } from '../ui';
 import { getData, resetLocal } from '../store';
+import { QrScanner } from './Scanner';
 
 const TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new';
 const isStandalone = () => window.matchMedia?.('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
@@ -175,7 +176,7 @@ function Connected() {
         <div className="section-head"><span className="section-label">Koppel je partner</span></div>
         <div className="card pad" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, textAlign: 'center' }}>
           <QR text={link} size={210} />
-          <span style={{ fontSize: 14, lineHeight: 1.4 }}>Scan deze code met de camera van de andere telefoon. Daar hoeft alleen nog een naam ingevuld te worden.</span>
+          <span style={{ fontSize: 14, lineHeight: 1.4 }}>Op de andere telefoon: Instellingen › Samen gebruiken › Scan QR-code. Daar hoeft dan alleen nog een naam ingevuld te worden.</span>
           <div style={{ display: 'flex', gap: 8, width: '100%' }}>
             <button className="btn secondary on-grey" style={{ height: 42, fontSize: 15 }} onClick={() => copy(pairCode(cfg))}>Kopieer code</button>
             {'share' in navigator && <button className="btn secondary on-grey" style={{ height: 42, fontSize: 15 }} onClick={() => navigator.share({ title: 'Huisprojecten koppelen', url: link }).catch(() => {})}>Deel link</button>}
@@ -204,10 +205,21 @@ function Connected() {
 export function SyncSheet({ onClose }: { onClose: () => void }) {
   const cfg = useSyncConfig();
   const [mode, setMode] = useState<'code' | 'zelf'>('code');
+  const [scanning, setScanning] = useState(false);
+  const [scanned, setScanned] = useState<ReturnType<typeof readPairCode>>();
   return (
     <Sheet top onClose={onClose}>
       {(close) => (
         <>
+          {scanning && (
+            <QrScanner onClose={() => setScanning(false)} accept={(text) => {
+              const parsed = readPairCode(text);
+              if (!parsed) return false;
+              setScanned(parsed);
+              setScanning(false);
+              return true;
+            }} />
+          )}
           <div className="sheet-header">
             <span />
             <span className="title">Samen gebruiken</span>
@@ -226,8 +238,18 @@ export function SyncSheet({ onClose }: { onClose: () => void }) {
                 </div>
                 {mode === 'code' ? (
                   <>
-                    <span className="row-sub" style={{ padding: '0 4px', fontSize: 13, lineHeight: 1.4 }}>Heeft je partner het al ingesteld? Scan de QR-code op diens telefoon met je camera, of plak hier de koppelcode.</span>
-                    <PasteCode onDone={() => {}} />
+                    {scanned ? (
+                      <>
+                        <span className="row-sub" style={{ padding: '0 4px', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, color: 'var(--green)' }}><Icon name="check" size={14} stroke={3} />{scanned.from ? `Code van ${scanned.from} gescand` : 'Code gescand'}</span>
+                        <JoinForm code={scanned} onDone={() => {}} />
+                      </>
+                    ) : (
+                      <>
+                        <span className="row-sub" style={{ padding: '0 4px', fontSize: 13, lineHeight: 1.4 }}>Heeft je partner het al ingesteld? Scan de QR-code op diens telefoon, of plak de koppelcode.</span>
+                        <button className="btn primary" onClick={() => setScanning(true)}><Icon name="camera" size={19} />Scan QR-code</button>
+                        <PasteCode onDone={() => {}} />
+                      </>
+                    )}
                   </>
                 ) : (
                   <>

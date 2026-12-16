@@ -148,10 +148,13 @@ export interface BudgetInfo {
 export function budgetInfo(data: AppData, d: Derived, year = new Date().getFullYear()): BudgetInfo {
   const projects = Object.values(data.projects);
   const thisYear = (t?: number) => !!t && new Date(t).getFullYear() === year;
-  const done = projects.filter((p) => p.status === 'klaar' && thisYear(p.completedAt));
-  const spentIds = done.filter((p) => paidFor(p) != null).map((p) => p.id);
-  const unknownIds = done.filter((p) => paidFor(p) == null).map((p) => p.id);
-  const spent = spentIds.reduce((s, id) => s + paidFor(data.projects[id])!, 0);
+  const done = projects.filter((p) => !isRecurring(p) && p.status === 'klaar' && thisYear(p.completedAt));
+  // onderhoud: alle keren van dit jaar bij elkaar
+  const maint = projects.filter((p) => isRecurring(p) && (p.log ?? []).some((e) => thisYear(e.doneAt)));
+  const maintPaid = (p: Project) => { const es = (p.log ?? []).filter((e) => thisYear(e.doneAt) && e.cost != null); return es.length ? es.reduce((s, e) => s + e.cost!, 0) : undefined; };
+  const spentIds = [...done.filter((p) => paidFor(p) != null), ...maint.filter((p) => maintPaid(p) != null)].map((p) => p.id);
+  const unknownIds = [...done.filter((p) => paidFor(p) == null), ...maint.filter((p) => maintPaid(p) == null)].map((p) => p.id);
+  const spent = spentIds.reduce((s, id) => { const p = data.projects[id]; return s + (isRecurring(p) ? maintPaid(p)! : paidFor(p)!); }, 0);
   const busy = projects.filter((p) => d.state[p.id] === 'bezig');
   const planned = sumRanges(busy.map(expectedCost));
   const budget = data.budgets?.[year];
@@ -162,6 +165,47 @@ export function budgetInfo(data: AppData, d: Derived, year = new Date().getFullY
     .sort((a, b) => bestScore(b, d, data.projects) - bestScore(a, d, data.projects))
     .map((p) => p.id);
   return { year, budget, spent, spentIds, unknownIds, planned, plannedIds: busy.map((p) => p.id), left, fits };
+}
+
+/** Wat je dit jaar aan dit project betaalde (onderhoud: alle keren samen). */
+export function paidThisYear(p: Project, year = new Date().getFullYear()): number | undefined {
+  if (!isRecurring(p)) return paidFor(p);
+  const es = (p.log ?? []).filter((e) => new Date(e.doneAt).getFullYear() === year && e.cost != null);
+  return es.length ? es.reduce((s, e) => s + e.cost!, 0) : undefined;
+}
+
+/* ---------- Terugkerend onderhoud ---------- */
+
+export const isRecurring = (p: Pick<Project, 'repeatMonths'>) => !!p.repeatMonths && p.repeatMonths > 0;
+
+export function addMonths(t: number, months: number): number {
+  const d = new Date(t);
+  const day = d.getDate();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + months);
+  d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+  return d.getTime();
+}
+
+export function repeatLabel(months?: number): string {
+  if (!months) return '';
+  if (months === 1) return 'elke maand';
+  if (months === 3) return 'elk kwartaal';
+  if (months === 6) return 'elk halfjaar';
+  if (months === 12) return 'elk jaar';
+  if (months % 12 === 0) return `elke ${months / 12} jaar`;
+  return `elke ${months} maanden`;
+}
+
+/** "over 3 maanden", "volgende week", "deze maand"… */
+export function dueText(dueAt: number, now = Date.now()): string {
+  const days = Math.round((dueAt - now) / 86_400_000);
+  if (days <= 0) return 'nu aan de beurt';
+  if (days < 7) return days === 1 ? 'morgen' : `over ${days} dagen`;
+  if (days < 31) { const w = Math.round(days / 7); return w === 1 ? 'volgende week' : `over ${w} weken`; }
+  const m = Math.round(days / 30.4);
+  if (m < 12) return m === 1 ? 'volgende maand' : `over ${m} maanden`;
+  return new Date(dueAt).toLocaleDateString('nl-NL', { month: 'long', year: 'numeric' });
 }
 
 export function sumRanges(rs: (Range | undefined)[]): Range | undefined {
@@ -346,8 +390,9 @@ export function derive(data: AppData, exp = getExperimental()): Derived {
   // trajecten = samenhangende groepen (ongericht); alternatieven horen bij elkaar
   const comp: Record<string, number> = {};
   const groups: string[][] = [];
+  // onderhoud staat los van trajecten: het komt telkens terug en heeft zijn eigen plek
   for (const id of ids) {
-    if (comp[id] != null) continue;
+    if (comp[id] != null || isRecurring(projects[id])) continue;
     const g: string[] = [];
     const stack = [id];
     comp[id] = groups.length;
@@ -355,7 +400,7 @@ export function derive(data: AppData, exp = getExperimental()): Derived {
       const cur = stack.pop()!;
       g.push(cur);
       const nb = [...validDeps(projects[cur], projects).map((d) => d.id), ...dependents[cur], ...(members[rootOf[cur]] ?? [])];
-      for (const n of nb) if (comp[n] == null) { comp[n] = groups.length; stack.push(n); }
+      for (const n of nb) if (comp[n] == null && !isRecurring(projects[n])) { comp[n] = groups.length; stack.push(n); }
     }
     groups.push(g);
   }
@@ -446,7 +491,12 @@ export function derive(data: AppData, exp = getExperimental()): Derived {
     depth[a] - depth[b] || projects[a].title.localeCompare(projects[b].title, 'nl'));
   const routeCost = sumRanges([...route].map((i) => expectedCost(projects[i])));
 
-  const points = ids.filter((i) => projects[i].status === 'klaar').reduce((s, i) => s + pointsFor(projects[i]), 0);
+  // onderhoud levert elke keer punten op
+  const points = ids.reduce((s, i) => {
+    const p = projects[i];
+    if (isRecurring(p)) return s + pointsFor(p) * (p.log?.length ?? 0);
+    return p.status === 'klaar' ? s + pointsFor(p) : s;
+  }, 0);
 
   return { state, depth, trajectOf, trajecten, losse, dependents, unlocks, route, routeSteps, routeCost, points, level: levelFor(points), alt: { rootOf, members, chosen, dead } };
 }

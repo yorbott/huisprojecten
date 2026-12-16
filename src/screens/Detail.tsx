@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type TouchEvent } from 'react';
-import { chosenVariant, estimate, formatEuro, formatRange, nameWithRoom, pointsFor, pointsRange, roomOf, whoLabel } from '../logic';
+import { chosenVariant, dueText, estimate, formatEuro, formatRange, isRecurring, nameWithRoom, pointsFor, pointsRange, repeatLabel, roomOf, whoLabel } from '../logic';
 import {
-  addQuote, addStep, chooseAlternative, chooseVariant, deleteProject, removeQuote, removeStep, reopenProject, setGoal, startProject, toggleStep, updateProject, useData, useDerived,
+  addQuote, addStep, chooseAlternative, reviveDue, chooseVariant, deleteProject, removeQuote, removeStep, reopenProject, setGoal, startProject, toggleStep, updateProject, useData, useDerived,
 } from '../store';
 import { ActionSheet, formatDate, Icon, parseEuro, ProjectIcon, STATE_CHIP, STATE_LABEL, SwipeRow, toast, useClosing } from '../ui';
 import type { Nav } from '../App';
@@ -230,6 +230,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
           <div className="chips">
             <span className={`chip ${STATE_CHIP[state]}`}>{STATE_LABEL[state]}</span>
             {isGoal ? <span className="chip blue">Jouw doel</span> : d.route.has(id) ? <span className="chip blue">Op weg naar je doel</span> : null}
+            {isRecurring(p) && <span className="chip on-bg">Onderhoud · {repeatLabel(p.repeatMonths)}</span>}
             {traject && <span className="chip on-bg">{traject.name} · stap {d.depth[id]} van {traject.steps}</span>}
           </div>
         </div>
@@ -260,7 +261,10 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
         {state === 'klaar' && (
           <div className="card status-card done">
             <div className="status-title" style={{ justifyContent: 'space-between' }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Icon name="check" size={16} stroke={3} />Klaar{p.completedAt ? ` op ${formatDate(p.completedAt)}` : ''}{p.completedBy ? ` · ${p.completedBy}` : ''}</span>
+              <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Icon name="check" size={16} stroke={3} />Klaar{p.completedAt ? ` op ${formatDate(p.completedAt)}` : ''}{p.completedBy ? ` · ${p.completedBy}` : ''}</span>
+                {isRecurring(p) && p.dueAt && <span style={{ fontWeight: 400, fontSize: 14 }}>Volgende keer {dueText(p.dueAt)}</span>}
+              </span>
               <button className="link-btn" style={{ fontSize: 14, fontWeight: 600 }} onClick={() => reopenProject(id)}>Niet klaar</button>
             </div>
           </div>
@@ -294,6 +298,20 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
             ) : altChosen === id && p.status === 'open' ? (
               <button className="link-btn" style={{ fontSize: 14, alignSelf: 'flex-start', padding: '0 4px' }} onClick={() => chooseAlternative(id, undefined)}>Keuze ongedaan maken</button>
             ) : null}
+          </div>
+        )}
+
+        {isRecurring(p) && (p.log?.length ?? 0) > 0 && (
+          <div className="section">
+            <div className="section-head"><span className="section-label">Eerdere keren</span><span className="section-meta">{p.log!.length}× gedaan</span></div>
+            <div className="list">
+              {[...p.log!].sort((a, b) => b.doneAt - a.doneAt).slice(0, 8).map((e) => (
+                <div key={e.id} className="form-row">
+                  <span className="label">{new Date(e.doneAt).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', year: 'numeric' })}{e.by ? <span className="row-sub"> · {e.by}</span> : null}</span>
+                  <span className="row-sub">{e.cost != null ? formatEuro(e.cost) : ''}</span>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
@@ -337,7 +355,8 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
           onClose={() => setMenu(false)}
           actions={[
             ...(exp ? [{ label: altGroup ? 'Nog een alternatief toevoegen' : 'Alternatief toevoegen', onClick: () => nav.openNew({ alternativeOf: id, room: p.room, deps: p.deps }) }] : []),
-            ...(isGoal ? [{ label: 'Niet meer als doel', onClick: () => setGoal(undefined) }] : state !== 'afgevallen' && state !== 'klaar' ? [{ label: 'Instellen als doel', onClick: () => setGoal(id) }] : []),
+            ...(isGoal ? [{ label: 'Niet meer als doel', onClick: () => setGoal(undefined) }] : state !== 'afgevallen' && state !== 'klaar' && !isRecurring(p) ? [{ label: 'Instellen als doel', onClick: () => setGoal(id) }] : []),
+            ...(state === 'klaar' && isRecurring(p) ? [{ label: 'Nu al opnieuw doen', onClick: () => { updateProject(id, { dueAt: Date.now() - 1 }); reviveDue(); } }] : []),
             ...(state === 'klaar' ? [{ label: 'Markeer als niet klaar', onClick: () => reopenProject(id) }] : []),
             { label: 'Verwijderen', destructive: true, onClick: () => { const undo = deleteProject(id); toast(`${p.title} verwijderd`, { label: 'Herstel', onClick: undo }); } },
           ]}

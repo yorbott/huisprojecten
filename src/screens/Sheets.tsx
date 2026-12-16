@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { chosenQuote, EFFORT_POINTS, estimate, formatEuro, formatRange, levelFor, levelThreshold, nameWithRoom, pointsFor, roomOf, type LevelInfo } from '../logic';
-import { emptyData, exportJson, importJson, reopenProject, replaceAll, restoreBackup, updateProject, useData, useDerived, type CompletionResult } from '../store';
+import { chosenQuote, isRecurring, EFFORT_POINTS, estimate, formatEuro, formatRange, levelFor, levelThreshold, nameWithRoom, pointsFor, roomOf, type LevelInfo } from '../logic';
+import { emptyData, exportJson, importJson, reopenProject, replaceAll, restoreBackup, setCompletionCost, updateProject, useData, useDerived, type CompletionResult } from '../store';
 import { useSyncConfig } from '../sync';
 import { BudgetSheet } from './Budget';
 import { BeforeAfter, usePhotoPicker } from './Photos';
@@ -89,7 +89,7 @@ export function CompletionSheet({ id, result, nav, onClose }: { id: string; resu
   const parsed = parseEuro(cost);
 
   const finish = (close: () => void) => {
-    updateProject(id, { actualCost: parsed });
+    setCompletionCost(id, parsed);
     close();
   };
 
@@ -101,6 +101,7 @@ export function CompletionSheet({ id, result, nav, onClose }: { id: string; resu
             <div className="big-check"><Icon name="check" size={38} stroke={3} /></div>
             <h1 style={{ margin: '4px 0 0', fontSize: 26, fontWeight: 700, letterSpacing: -0.3 }}>{nameWithRoom(p)} is klaar</h1>
             {traject && <span className="row-sub" style={{ fontSize: 15 }}>{traject.name} · stap {d.depth[id]} van {traject.steps} afgerond</span>}
+            {isRecurring(p) && p.dueAt && <span className="row-sub" style={{ fontSize: 15 }}>Volgende keer: {new Date(p.dueAt).toLocaleDateString('nl-NL', { month: 'long', year: 'numeric' })}</span>}
           </div>
 
           <PointsCelebration points={result.points} before={levelFor(after.points - result.points)} after={after} />

@@ -116,3 +116,31 @@
 .ba-tag { position: absolute; top: 10px; font-size: 12px; font-weight: 600; color: #fff; background: rgba(0,0,0,.5); padding: 3px 8px; border-radius: 8px; pointer-events: none; }
 .ba-tag.left { left: 10px; } .ba-tag.right { right: 10px; }
 .before-after input[type=range] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: ew-resize; touch-action: pan-y; }
+
+/* ---------- QR-code scannen ---------- */
+.scanner { position: fixed; inset: 0; z-index: 90; background: #000; color: #fff; animation: fade-in .2s; }
+.scanner video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.scanner-frame { position: absolute; left: 50%; top: 45%; width: min(72vw, 300px); aspect-ratio: 1; transform: translate(-50%, -50%); box-shadow: 0 0 0 100vmax rgba(0,0,0,.45); border-radius: 22px; }
+.scanner-frame span { position: absolute; width: 34px; height: 34px; border: 4px solid #fff; }
+.scanner-frame span:nth-child(1) { left: -2px; top: -2px; border-right: 0; border-bottom: 0; border-top-left-radius: 22px; }
+.scanner-frame span:nth-child(2) { right: -2px; top: -2px; border-left: 0; border-bottom: 0; border-top-right-radius: 22px; }
+.scanner-frame span:nth-child(3) { left: -2px; bottom: -2px; border-right: 0; border-top: 0; border-bottom-left-radius: 22px; }
+.scanner-frame span:nth-child(4) { right: -2px; bottom: -2px; border-left: 0; border-top: 0; border-bottom-right-radius: 22px; }
+.scanner-close { position: absolute; top: calc(var(--safe-top) + 12px); left: 16px; width: 40px; height: 40px; border-radius: 20px; border: 0; background: rgba(255,255,255,.2); color: #fff; display: flex; align-items: center; justify-content: center; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.scanner-text { position: absolute; left: 24px; right: 24px; top: calc(45% + min(36vw, 150px) + 24px); text-align: center; font-size: 15px; line-height: 1.4; text-shadow: 0 1px 4px rgba(0,0,0,.6); }
+.scanner-bottom { position: absolute; left: 24px; right: 24px; bottom: calc(var(--safe-bottom) + 24px); }
+.scanner-bottom .btn { background: rgba(255,255,255,.18); color: #fff; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+
+/* ---------- Keuzelijst in een formulier ---------- */
+.select-input { appearance: none; -webkit-appearance: none; border: 0; outline: 0; background: var(--card-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 9l4-4 4 4M8 15l4 4 4-4'/%3E%3C/svg%3E") right 8px center / 14px no-repeat; border-radius: 8px; padding: 7px 28px 7px 10px; font-size: 16px; font-family: inherit; color: var(--text); }
+
+/* ---------- Onderhoud ---------- */
+.count-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--orange); color: #fff; font-size: 12px; font-weight: 700; }
+.maint-suggest { display: flex; flex-direction: column; gap: 8px; padding: 12px 0 4px; }
+.maint-suggest .chip { border: 0; cursor: pointer; font: inherit; font-size: 13px; }
+
+/* ---------- Zoeken ---------- */
+.find-bar { position: relative; display: flex; align-items: center; gap: 6px; margin-top: 10px; background: var(--fill); border-radius: 10px; padding: 0 10px; height: 36px; color: var(--text-2); }
+.search-field { flex: 1; border: 0; outline: 0; background: none; font: inherit; font-size: 17px; color: var(--text); min-width: 0; -webkit-appearance: none; appearance: none; }
+.search-field::-webkit-search-cancel-button { display: none; }
+.search-clear { width: 18px; height: 18px; border-radius: 9px; border: 0; padding: 0; background: var(--text-3); color: var(--bg); display: flex; align-items: center; justify-content: center; cursor: pointer; }

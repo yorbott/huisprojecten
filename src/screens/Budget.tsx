@@ -1,4 +1,4 @@
-import { budgetInfo, expectedCost, formatEuro, formatRange, nameWithRoom, paidFor } from '../logic';
+import { budgetInfo, expectedCost, formatEuro, formatRange, nameWithRoom, paidThisYear } from '../logic';
 import { setBudget, useData, useDerived } from '../store';
 import { Icon, parseEuro, Sheet } from '../ui';
 import type { Nav } from '../App';
@@ -90,7 +90,7 @@ export function BudgetSheet({ onClose, nav, top }: { onClose: () => void; nav?: 
                 <div className="section">
                   <div className="section-head"><span className="section-label">Klaar in {b.year}</span><span className="section-meta">{formatEuro(b.spent)}</span></div>
                   <div className="list">
-                    {b.spentIds.map((id) => row(id, formatEuro(paidFor(data.projects[id])!)))}
+                    {b.spentIds.map((id) => row(id, formatEuro(paidThisYear(data.projects[id])!)))}
                     {b.unknownIds.map((id) => row(id, 'Bedrag onbekend'))}
                   </div>
                 </div>

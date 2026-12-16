@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { derive, formatRange, nameWithRoom, peopleOf } from '../logic';
 import { useSyncConfig } from '../sync';
-import { altMembers, altRoot, canBeAlternative, canDependOn, createProject, DEFAULT_ROOMS, getData, setAlternative, updateProject, useData } from '../store';
+import { altMembers, altRoot, canBeAlternative, normalizeRecurring, canDependOn, createProject, DEFAULT_ROOMS, getData, setAlternative, updateProject, useData } from '../store';
 import { useExperimental } from '../flags';
 import type { Dep, Doer, Effort, Project } from '../types';
 import { EFFORT_HINT, Icon, IMPACT_HINT, parseEuro, ProjectIcon, Sheet } from '../ui';
@@ -15,6 +15,9 @@ export interface SheetPrefill {
   /** experimenteel: nieuw project als alternatief voor dit project */
   alternativeOf?: string;
   deps?: Dep[];
+  /** terugkerend onderhoud */
+  repeatMonths?: number;
+  doer?: Doer;
 }
 
 export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?: string; prefill?: SheetPrefill; onClose: () => void; onCreated?: (id: string) => void }) {
@@ -29,7 +32,8 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
   const [impact, setImpact] = useState<number | undefined>(existing?.impact);
   const [costMin, setCostMin] = useState(existing?.costMin?.toString() ?? '');
   const [costMax, setCostMax] = useState(existing?.costMax?.toString() ?? '');
-  const [doer, setDoer] = useState<Doer | undefined>(existing?.doer);
+  const [doer, setDoer] = useState<Doer | undefined>(existing?.doer ?? prefill?.doer);
+  const [repeat, setRepeat] = useState<number | undefined>(existing?.repeatMonths ?? prefill?.repeatMonths);
   const [who, setWho] = useState<string | undefined>(existing?.who);
   const me = useSyncConfig()?.name ?? '';
   const [picking, setPicking] = useState(false);
@@ -92,10 +96,12 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
       costMax: parseEuro(costMax),
       doer,
       who,
+      repeatMonths: repeat,
     };
     if (editId) {
       updateProject(editId, fields);
       if (exp && altOf !== startAlt) setAlternative(editId, altOf);
+      normalizeRecurring(editId);
       close();
     } else {
       const id = createProject(fields);
@@ -290,6 +296,18 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
                     </div>
                   </div>
                 )}
+                <div className="form-row">
+                  <label className="label" htmlFor="herhaal">Terugkerend</label>
+                  <select id="herhaal" className="select-input" value={repeat ?? 0} onChange={(e) => setRepeat(Number(e.target.value) || undefined)}>
+                    <option value={0}>Eenmalig</option>
+                    <option value={1}>Elke maand</option>
+                    <option value={3}>Elk kwartaal</option>
+                    <option value={6}>Elk halfjaar</option>
+                    <option value={12}>Elk jaar</option>
+                    <option value={24}>Elke 2 jaar</option>
+                    <option value={60}>Elke 5 jaar</option>
+                  </select>
+                </div>
                 <div className="form-row">
                   <span className="label">Uitvoering</span>
                   <div className="mini-seg">

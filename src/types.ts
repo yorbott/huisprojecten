@@ -34,6 +34,17 @@ export interface Quote {
   at?: number;
 }
 
+/** Eén keer onderhoud gedaan. */
+export interface LogEntry {
+  id: string;
+  /** wanneer het gedaan is */
+  doneAt: number;
+  cost?: number;
+  by?: string;
+  /** voor het samenvoegen */
+  at?: number;
+}
+
 /** Foto van het project zelf: hoe het was, tijdens het werk en hoe het werd. */
 export interface ProjectPhoto {
   id: string;
@@ -82,6 +93,12 @@ export interface Project {
   /** wie het oppakt: een naam, of 'Samen' */
   who?: string;
   photos?: ProjectPhoto[];
+  /** terugkerend onderhoud: komt na zoveel maanden vanzelf terug */
+  repeatMonths?: number;
+  /** wanneer het onderhoud weer aan de beurt is (na afronden) */
+  dueAt?: number;
+  /** elke keer dat het onderhoud gedaan is */
+  log?: LogEntry[];
   /** verwijderde stappen, offertes, varianten en foto's (id → tijdstip), voor het samenvoegen */
   removed?: Record<string, number>;
   steps: Step[];

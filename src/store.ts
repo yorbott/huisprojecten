@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { derive, pointsFor, wouldCreateCycle } from './logic';
+import { addMonths, derive, isRecurring, pointsFor, wouldCreateCycle } from './logic';
 import { useExperimental } from './flags';
 import type { AppData, Dep, Idea, Project, ProjectPhoto, Quote, Step, Variant } from './types';
 import { LIST_KEYS } from './merge';
@@ -86,6 +86,15 @@ export async function putPhoto(path: string, dataUrl: string) {
   try {
     const db = await openDb();
     db.transaction(PHOTOS, 'readwrite').objectStore(PHOTOS).put(dataUrl, path);
+  } catch {
+    /* negeer */
+  }
+}
+
+export async function deletePhoto(path: string) {
+  try {
+    const db = await openDb();
+    db.transaction(PHOTOS, 'readwrite').objectStore(PHOTOS).delete(path);
   } catch {
     /* negeer */
   }
@@ -320,7 +329,12 @@ export function completeProject(id: string): CompletionResult {
   const before = derive(data);
   const p = data.projects[id];
   const now = clock();
-  const extra = actor ? { completedBy: actor, updatedBy: actor } : {};
+  const extra: Partial<Project> = actor ? { completedBy: actor, updatedBy: actor } : {};
+  // onderhoud: in het logboek, en de volgende keer inplannen
+  if (isRecurring(p)) {
+    extra.log = [...(p.log ?? []), { id: uid(), doneAt: now, ...(actor ? { by: actor } : {}), at: now }];
+    extra.dueAt = addMonths(now, p.repeatMonths!);
+  }
   const next = { ...p, status: 'klaar' as const, completedAt: now, updatedAt: now, ...extra, fieldTimes: stamp(['status', 'completedAt', ...Object.keys(extra)], p.fieldTimes, now) };
   const projects = { ...data.projects, [id]: next };
   const after = derive({ ...data, projects });
@@ -340,7 +354,50 @@ export function completeProject(id: string): CompletionResult {
 export function reopenProject(id: string) {
   const p = data.projects[id];
   if (!p) return;
+  if (isRecurring(p) && p.status === 'klaar') {
+    // de laatste keer telt niet meer
+    const log = [...(p.log ?? [])];
+    const lastIdx = log.map((e) => e.doneAt).lastIndexOf(Math.max(...log.map((e) => e.doneAt)));
+    if (lastIdx >= 0) log.splice(lastIdx, 1);
+    updateProject(id, { log, dueAt: undefined });
+  }
   updateProject(id, { status: p.startedAt || p.steps.some((s) => s.done) ? 'bezig' : 'open', completedAt: undefined, completedBy: undefined });
+}
+
+/** Werkelijke kosten na afronden; bij onderhoud ook in het logboek bij deze keer. */
+export function setCompletionCost(id: string, cost: number | undefined) {
+  const p = data.projects[id];
+  if (!p) return;
+  if (isRecurring(p) && p.log?.length) {
+    const log = [...p.log];
+    log[log.length - 1] = { ...log[log.length - 1], cost };
+    updateProject(id, { actualCost: cost, log });
+  } else updateProject(id, { actualCost: cost });
+}
+
+/** Onderhoud dat weer aan de beurt is, gaat terug naar 'Kan nu' (stappen weer open). */
+export function reviveDue() {
+  const now = clock();
+  for (const p of Object.values(data.projects)) {
+    if (!isRecurring(p) || p.status !== 'klaar' || !p.dueAt || p.dueAt > now) continue;
+    updateProject(p.id, {
+      status: 'open', completedAt: undefined, completedBy: undefined, startedAt: undefined, actualCost: undefined,
+      steps: p.steps.map((st) => ({ ...st, done: false })),
+    });
+  }
+}
+
+/** Na wijzigen: een afgerond project dat terugkerend wordt, krijgt een logboek en een volgende keer. */
+export function normalizeRecurring(id: string) {
+  const p = data.projects[id];
+  if (!p) return;
+  if (isRecurring(p) && p.status === 'klaar') {
+    const done = p.completedAt ?? clock();
+    const log = p.log?.length ? p.log : [{ id: uid(), doneAt: done, ...(p.actualCost != null ? { cost: p.actualCost } : {}), ...(p.completedBy ? { by: p.completedBy } : {}) }];
+    const last = Math.max(...log.map((e) => e.doneAt));
+    updateProject(id, { log, dueAt: addMonths(last, p.repeatMonths!) });
+    reviveDue();
+  } else if (!isRecurring(p) && p.dueAt) updateProject(id, { dueAt: undefined });
 }
 
 export function dismissUnlock() {

@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
-import { loadData } from './store';
+import { loadData, reviveDue } from './store';
 import { startSync } from './sync';
 import './styles.css';
 import './samen.css';
@@ -31,7 +31,13 @@ vv?.addEventListener('scroll', syncViewport);
 window.addEventListener('resize', syncViewport);
 
 createRoot(document.getElementById('root')!).render(<App />);
-loadData().then(startSync);
+loadData().then(() => {
+  // onderhoud dat aan de beurt is weer klaarzetten: bij openen, bij terugkomen in de app en elk uur
+  reviveDue();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reviveDue(); });
+  window.setInterval(reviveDue, 3600_000);
+  startSync();
+});
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   window.addEventListener('load', () => {
