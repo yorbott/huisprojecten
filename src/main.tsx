@@ -40,7 +40,21 @@ const noAutofill = (root: ParentNode) => root.querySelectorAll<HTMLInputElement 
   if (!el.hasAttribute('autocomplete')) el.setAttribute('autocomplete', 'off');
   if (!el.name) el.name = `search_${el.id || 'veld'}`;
 });
-new MutationObserver(() => noAutofill(document)).observe(document.body, { childList: true, subtree: true });
+// De statusbalk bovenin hoort niet bij de app; iOS kleurt hem met theme-color. Gaat er een sheet open,
+// dan dimt de achtergrond: geef de statusbalk dezelfde gedimde kleur, zodat het één geheel blijft.
+const lightMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"][media*="light"]');
+let lastBar = '';
+function updateStatusBar() {
+  if (!lightMeta) return;
+  const dark = document.querySelector('.scanner, .photo-viewer');
+  const n = document.querySelectorAll('.sheet-backdrop:not(.leaving)').length;
+  const f = Math.pow(0.65, n); // --sheet-dim is 35% zwart, per laag
+  const shade = (c: number) => Math.round(c * f).toString(16).padStart(2, '0');
+  const color = dark ? '#000000' : `#${shade(0xf2)}${shade(0xf2)}${shade(0xf7)}`;
+  if (color !== lastBar) { lightMeta.content = color; lastBar = color; }
+}
+
+new MutationObserver(() => { noAutofill(document); updateStatusBar(); }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
 
 loadData().then(() => {
   // onderhoud dat aan de beurt is weer klaarzetten: bij openen, bij terugkomen in de app en elk uur
