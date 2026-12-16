@@ -563,3 +563,15 @@ export function whoLabel(who: string | undefined, me: string): string {
 export function isForMe(p: Pick<Project, 'who'>, me: string): boolean {
   return !p.who || p.who === 'Samen' || p.who === me;
 }
+
+/** Veelvoorkomend onderhoud, met één tik toe te voegen. */
+export const MAINTENANCE = [
+  { title: 'Cv-ketel onderhoud', months: 12, room: 'Heel het huis', doer: 'vakman' as const, icon: 'Heater' },
+  { title: 'Rookmelders testen', months: 6, room: 'Heel het huis', icon: 'AlarmSmoke' },
+  { title: 'Dakgoten schoonmaken', months: 12, room: 'Heel het huis', icon: 'CloudRain' },
+  { title: 'Kitranden nakijken', months: 12, room: 'Badkamer', icon: 'Droplets' },
+  { title: 'Ventilatieroosters schoonmaken', months: 6, room: 'Heel het huis', icon: 'Fan' },
+  { title: 'Afvoeren ontstoppen', months: 6, room: 'Keuken', icon: 'Waves' },
+  { title: 'Schoorsteen vegen', months: 12, room: 'Woonkamer', doer: 'vakman' as const, icon: 'FlameKindling' },
+];
+

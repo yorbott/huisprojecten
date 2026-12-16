@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { derive, formatRange, nameWithRoom, peopleOf } from '../logic';
+import { derive, formatRange, MAINTENANCE, nameWithRoom, peopleOf } from '../logic';
 import { useSyncConfig } from '../sync';
 import { altMembers, altRoot, canBeAlternative, normalizeRecurring, canDependOn, createProject, DEFAULT_ROOMS, getData, setAlternative, updateProject, useData } from '../store';
 import { useExperimental } from '../flags';
@@ -129,9 +129,20 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
               </button>
               <div className="row-main">
                 <label htmlFor="titel">Wat wil je doen?</label>
-                <input id="titel" className="text-input big" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Bijvoorbeeld: badkamer betegelen" autoFocus={!editId} enterKeyHint="done" />
+                <input id="titel" className="text-input big" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={repeat ? 'Bijvoorbeeld: cv-ketel onderhoud' : 'Bijvoorbeeld: badkamer betegelen'} autoFocus={!editId} enterKeyHint="done" />
               </div>
             </div>
+
+            {!editId && repeat && !title.trim() && (
+              <div className="section">
+                <div className="section-head"><span className="section-label">Veelvoorkomend onderhoud</span></div>
+                <div className="chips" style={{ gap: 8 }}>
+                  {MAINTENANCE.filter((m) => !Object.values(data.projects).some((p) => p.title.toLowerCase() === m.title.toLowerCase())).map((m) => (
+                    <button key={m.title} className="pill" onClick={() => { setTitle(m.title); setIcon(m.icon); setRoom(m.room); setRepeat(m.months); if (m.doer) setDoer(m.doer); }}>{m.title}</button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="section">
               <div className="section-head"><span className="section-label">Ruimte</span></div>
@@ -149,6 +160,8 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
               </div>
             </div>
 
+            {!repeat && (
+              <>
             <div className="section">
               <div className="section-head"><span className="section-label">Wacht op</span></div>
               <div className="card pad stack" style={{ gap: 12 }}>
@@ -215,7 +228,10 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
               </div>
             )}
 
-            {exp && (
+              </>
+            )}
+
+            {exp && !repeat && (
               <div className="section">
                 <div className="section-head"><span className="section-label">Keuzepunt · optioneel</span></div>
                 <div className="card pad stack" style={{ gap: 10 }}>

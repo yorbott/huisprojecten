@@ -31,6 +31,10 @@ vv?.addEventListener('scroll', syncViewport);
 window.addEventListener('resize', syncViewport);
 
 createRoot(document.getElementById('root')!).render(<App />);
+// geen 'Vul contact automatisch in' boven het toetsenbord: dit zijn geen adresvelden
+const noAutofill = (root: ParentNode) => root.querySelectorAll('input:not([autocomplete]), textarea:not([autocomplete])').forEach((el) => el.setAttribute('autocomplete', 'off'));
+new MutationObserver(() => noAutofill(document)).observe(document.body, { childList: true, subtree: true });
+
 loadData().then(() => {
   // onderhoud dat aan de beurt is weer klaarzetten: bij openen, bij terugkomen in de app en elk uur
   reviveDue();

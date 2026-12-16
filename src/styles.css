@@ -174,6 +174,8 @@ button { font-family: inherit; color: inherit; }
   animation: sheet-up 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .sheet.white { background: var(--card); }
+/* de sheet loopt door tot onder het toetsenbord, zodat daar geen grijs vlak te zien is */
+.sheet::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 100vh; background: inherit; pointer-events: none; }
 .sheet.leaving { animation: sheet-down 0.25s ease-in forwards; }
 .sheet-backdrop.leaving { animation: fade-out 0.25s forwards; }
 @keyframes sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }

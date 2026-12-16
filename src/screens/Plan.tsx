@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { dueText, effortOf, estimate, formatRange, impactOf, isRecurring, nameWithRoom, repeatLabel, pendingChoice, roomOf, variantEstimate, type Derived, type Traject } from '../logic';
-import { createProject, renameRoom, setGoal, setHideDone, useData, useDerived, useHideDone } from '../store';
+import { renameRoom, setGoal, setHideDone, useData, useDerived, useHideDone } from '../store';
 import type { AppData, Effort } from '../types';
 import { letter } from './Variants';
 import { useExperimental } from '../flags';
@@ -455,17 +455,6 @@ function LosseKlussen({ nav }: { nav: Nav }) {
   );
 }
 
-/** Veelvoorkomend onderhoud, met één tik toe te voegen. */
-const MAINTENANCE = [
-  { title: 'Cv-ketel onderhoud', months: 12, room: 'Heel het huis', doer: 'vakman' as const, icon: 'Heater' },
-  { title: 'Rookmelders testen', months: 6, room: 'Heel het huis', icon: 'AlarmSmoke' },
-  { title: 'Dakgoten schoonmaken', months: 12, room: 'Heel het huis', icon: 'CloudRain' },
-  { title: 'Kitranden nakijken', months: 12, room: 'Badkamer', icon: 'Droplets' },
-  { title: 'Ventilatieroosters schoonmaken', months: 6, room: 'Heel het huis', icon: 'Fan' },
-  { title: 'Afvoeren ontstoppen', months: 6, room: 'Keuken', icon: 'Waves' },
-  { title: 'Schoorsteen vegen', months: 12, room: 'Woonkamer', doer: 'vakman' as const, icon: 'FlameKindling' },
-];
-
 /** Terugkerend onderhoud: wat aan de beurt is bovenaan, daarna op datum. */
 function Onderhoud({ nav }: { nav: Nav }) {
   const data = useData();
@@ -474,8 +463,6 @@ function Onderhoud({ nav }: { nav: Nav }) {
     .sort((a, b) => Number(b.status !== 'klaar') - Number(a.status !== 'klaar') || (a.dueAt ?? 0) - (b.dueAt ?? 0));
   const due = list.filter((p) => p.status !== 'klaar');
   const next = list.find((p) => p.status === 'klaar' && p.dueAt);
-  const existing = new Set(list.map((p) => p.title.toLowerCase()));
-  const suggestions = MAINTENANCE.filter((m) => !existing.has(m.title.toLowerCase()));
   const sub = !list.length ? 'Cv-ketel, rookmelders, dakgoten…'
     : [due.length ? `${due.length} aan de beurt` : '', next ? `volgende: ${next.title} ${dueText(next.dueAt!)}` : ''].filter(Boolean).join(' · ');
   return (
@@ -490,19 +477,7 @@ function Onderhoud({ nav }: { nav: Nav }) {
       {open && (
         <div className="traject-body fade-in">
           {list.map((p) => <Row key={p.id} id={p.id} nav={nav} />)}
-          {suggestions.length > 0 && (
-            <div className="maint-suggest">
-              <span className="row-sub" style={{ fontSize: 13 }}>{list.length ? 'Meer toevoegen' : 'Snel toevoegen'}</span>
-              <div className="chips">
-                {suggestions.map((m) => (
-                  <button key={m.title} className="chip on-bg tappable" onClick={() => createProject({ title: m.title, room: m.room, icon: m.icon, repeatMonths: m.months, effort: 'S', impact: 3, deps: [], ...(m.doer ? { doer: m.doer } : {}) })}>
-                    + {m.title}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          <button className="link-btn" style={{ fontSize: 15, textAlign: 'left', padding: '10px 0' }} onClick={() => nav.openNew({ repeatMonths: 12, room: 'Heel het huis' })}>Eigen onderhoud toevoegen</button>
+          <button className="link-btn" style={{ fontSize: 15, textAlign: 'left', padding: '10px 0' }} onClick={() => nav.openNew({ repeatMonths: 12, room: 'Heel het huis' })}>Onderhoud toevoegen</button>
         </div>
       )}
     </div>
