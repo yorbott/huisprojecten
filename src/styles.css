@@ -339,7 +339,10 @@ textarea.notes { width: 100%; min-height: 90px; border: 0; outline: 0; resize: n
 .shell-bar { position: sticky; top: 0; z-index: 4; height: calc(var(--safe-top) + 44px); margin: 0 -20px; }
 .shell-bar-bg {
   position: absolute; inset: 0; opacity: 0;
-  background: var(--bar); -webkit-backdrop-filter: saturate(180%) blur(24px); backdrop-filter: saturate(180%) blur(24px);
+  /* bovenaan dicht, in dezelfde kleur als de statusbalk erboven, zodat ze naadloos in elkaar overlopen;
+     naar onderen toe doorschijnend glas */
+  background: linear-gradient(to bottom, var(--bg) 0%, var(--bg) 25%, var(--bar) 100%);
+  -webkit-backdrop-filter: saturate(180%) blur(24px); backdrop-filter: saturate(180%) blur(24px);
   box-shadow: 0 0.5px 0 var(--bar-line);
 }
 .shell-bar-row { position: absolute; left: 16px; right: 16px; bottom: 0; height: 44px; display: flex; align-items: center; justify-content: space-between; }

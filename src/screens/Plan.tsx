@@ -582,8 +582,9 @@ function Matrix({ nav }: { nav: Nav }) {
         } else {
           per.forEach((list, j) => {
             if (!list.length) return;
-            const y0 = (top ? 0 : 50) + j * bandH + 4;
-            grid(list, x0, x1, y0, y0 + bandH - 8);
+            // bovenste rij iets lager, zodat de naam van het vlak vrij blijft
+            const y0 = (top ? 0 : 50) + j * bandH + (top && j === 0 ? 8 : 4);
+            grid(list, x0, x1, y0, (top ? 0 : 50) + (j + 1) * bandH - 4);
           });
         }
       }
