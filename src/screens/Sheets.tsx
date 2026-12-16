@@ -269,7 +269,7 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
               </div>
             </div>
 
-            <p className="row-sub" style={{ textAlign: 'center', fontSize: 12 }}>Huisprojecten · versie 0.1</p>
+            <p className="row-sub" style={{ textAlign: 'center', fontSize: 12 }}>Huisprojecten · versie {(document.querySelector<HTMLScriptElement>('script[src*="app.js"]')?.src.split('v=')[1] ?? '').slice(0, 6) || 'dev'}</p>
           </div>
         </>
       )}

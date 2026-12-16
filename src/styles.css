@@ -166,7 +166,12 @@ button { font-family: inherit; color: inherit; }
 .tabbar button.on { color: var(--accent); }
 
 /* ---------- Sheets ---------- */
-.sheet-backdrop { position: fixed; inset: 0; background: var(--sheet-dim); z-index: 40; animation: fade-in 0.25s ease-out; }
+.sheet-backdrop {
+  position: fixed; inset: 0; z-index: 40; animation: fade-in 0.25s ease-out;
+  /* iOS laat de statusbalk van een beginscherm-app niet meekleuren. Daarom loopt het dimmen
+     bovenaan zacht uit naar niets: geen harde rand tegen de lichte statusbalk */
+  background: linear-gradient(to bottom, transparent 0, var(--sheet-dim) calc(var(--safe-top) + 90px));
+}
 .sheet {
   /* volgt het zichtbare deel van het scherm, zodat het toetsenbord de sheet niet wegduwt */
   position: fixed; left: 0; right: 0; top: calc(var(--vvtop, 0px) + var(--safe-top) + 12px); height: calc(var(--vvh, 100dvh) - var(--safe-top) - 12px); z-index: 41;
