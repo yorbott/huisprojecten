@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type TouchEvent } from 'react';
-import { chosenVariant, estimate, formatEuro, formatRange, nameWithRoom, pointsFor, pointsRange, roomOf } from '../logic';
+import { chosenVariant, estimate, formatEuro, formatRange, nameWithRoom, pointsFor, pointsRange, roomOf, whoLabel } from '../logic';
 import {
   addQuote, addStep, chooseAlternative, chooseVariant, deleteProject, removeQuote, removeStep, reopenProject, setGoal, startProject, toggleStep, updateProject, useData, useDerived,
 } from '../store';
@@ -7,6 +7,9 @@ import { ActionSheet, formatDate, Icon, parseEuro, ProjectIcon, STATE_CHIP, STAT
 import type { Nav } from '../App';
 import { letter, VariantsSection } from './Variants';
 import { useExperimental } from '../flags';
+import { useSyncConfig } from '../sync';
+import { QuoteSheet, validityText } from './Quote';
+import { PhotosSection } from './Photos';
 
 export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: Nav; onBack: () => void; depth?: number }) {
   const data = useData();
@@ -15,6 +18,8 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
   const { leaving, close } = useClosing(onBack, 230);
   const exp = useExperimental();
   const [menu, setMenu] = useState(false);
+  const [openQuote, setOpenQuote] = useState<string>();
+  const me = useSyncConfig()?.name ?? '';
   const [choosing, setChoosing] = useState(false);
   const [newStep, setNewStep] = useState('');
   const [addingQuote, setAddingQuote] = useState(false);
@@ -23,10 +28,15 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
   const [notes, setNotes] = useState(p?.notes ?? '');
   const [notesOpen, setNotesOpen] = useState(false);
   const touch = useRef<{ x: number; y: number } | null>(null);
+  const typingNotes = useRef(false);
 
   useEffect(() => {
     if (!p) onBack();
   }, [p]);
+  // past de ander de notitie aan terwijl deze pagina open staat? Dan meteen tonen (behalve als je zelf typt)
+  useEffect(() => {
+    if (p && !typingNotes.current && p.notes !== notes) setNotes(p.notes);
+  }, [p?.notes]);
   useEffect(() => {
     const t = window.setTimeout(() => { if (p && notes !== p.notes) updateProject(id, { notes }); }, 400);
     return () => window.clearTimeout(t);
@@ -91,7 +101,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
     if (checking && state === 'beschikbaar') startProject(id);
     if (!checking && state === 'klaar') { reopenProject(id); toast('Project staat weer op Bezig'); }
     const allDone = p.steps.every((x) => (x.id === stepId ? checking : x.done));
-    if (checking && allDone && state !== 'klaar' && state !== 'op_slot') window.setTimeout(() => nav.complete(id), 450);
+    if (checking && allDone && (state === 'beschikbaar' || state === 'bezig')) window.setTimeout(() => nav.complete(id), 450);
   };
 
   const depRow = (depId: string, sub: string, dashed?: boolean) => (
@@ -114,12 +124,23 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
               <span className="label" style={{ display: 'flex', flexDirection: 'column' }}>Schatting{fromVariant && <span className="row-sub">volgens variant {letter(p.variants.indexOf(fromVariant))}</span>}</span>
               {est ? <span style={{ fontSize: 16, fontWeight: 600 }}>{formatRange(est)}</span> : <button className="link-btn" style={{ fontSize: 15 }} onClick={() => nav.openEdit(id)}>Toevoegen</button>}
             </div>
-            {p.quotes.map((q) => (
-              <SwipeRow key={q.id} className="form-row" actions={[{ label: 'Verwijder', onClick: () => removeQuote(id, q.id) }]}>
-                <span className="label">{q.party || 'Offerte'}</span>
-                <span style={{ fontSize: 16 }}>{formatEuro(q.amount)}</span>
-              </SwipeRow>
-            ))}
+            {p.quotes.map((q) => {
+              const isChosen = p.chosenQuoteId === q.id;
+              const valid = validityText(q.validUntil);
+              const sub = [isChosen ? 'Gekozen' : '', valid && (valid.warn || !isChosen) ? valid.text : ''].filter(Boolean).join(' · ');
+              return (
+                <SwipeRow key={q.id} className="form-row" actions={[{ label: 'Verwijder', onClick: () => removeQuote(id, q.id) }]}>
+                  <button className="quote-row" onClick={() => setOpenQuote(q.id)}>
+                    <span className="label" style={{ display: 'flex', flexDirection: 'column' }}>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>{isChosen && <span style={{ color: 'var(--green)', display: 'flex' }}><Icon name="check" size={15} stroke={3} /></span>}{q.party || 'Offerte'}{q.photo && <span style={{ color: 'var(--text-3)', display: 'flex' }}><Icon name="camera" size={13} /></span>}</span>
+                      {sub && <span className="row-sub" style={{ color: valid?.warn && !isChosen ? 'var(--orange)' : undefined }}>{sub}</span>}
+                    </span>
+                    <span style={{ fontSize: 16, fontWeight: isChosen ? 600 : 400 }}>{formatEuro(q.amount)}</span>
+                    <span className="chev"><Icon name="chevronRight" size={14} stroke={2.5} /></span>
+                  </button>
+                </SwipeRow>
+              );
+            })}
             {addingQuote ? (
               <div className="stack fade-in" style={{ gap: 8, padding: '10px 0' }}>
                 <input className="search" placeholder="Van wie? Bijvoorbeeld een tegelzetter" value={qParty} onChange={(e) => setQParty(e.target.value)} autoFocus />
@@ -185,7 +206,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
         </div>
   );
   // Wat je nodig hebt staat bovenaan: eerst bedenken, dan uitvoeren, dan terugkijken.
-  const sections = state === 'bezig' ? ['stappen', 'kosten', 'ontwerp'] : state === 'klaar' ? ['kosten', 'ontwerp', 'stappen'] : ['ontwerp', 'kosten', 'stappen'];
+  const sections = state === 'bezig' ? ['stappen', 'fotos', 'kosten', 'ontwerp'] : state === 'klaar' ? ['fotos', 'kosten', 'ontwerp', 'stappen'] : ['ontwerp', 'kosten', 'fotos', 'stappen'];
 
   return (
     <div className={`screen pushed${leaving ? ' leaving' : ''}`} style={{ zIndex: 20 + depth }} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
@@ -204,7 +225,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
             <h1 className="detail-title" style={{ margin: 0 }}>{p.title}</h1>
           </div>
           <p className="row-sub" style={{ fontSize: 15, margin: 0 }}>
-            {[p.room, p.doer === 'zelf' ? 'Zelf doen' : p.doer === 'vakman' ? 'Vakman' : '', pointsText].filter(Boolean).join(' · ')}
+            {[p.room, whoLabel(p.who, me), p.doer === 'zelf' ? 'Zelf doen' : p.doer === 'vakman' ? 'Vakman' : '', pointsText].filter(Boolean).join(' · ')}
           </p>
           <div className="chips">
             <span className={`chip ${STATE_CHIP[state]}`}>{STATE_LABEL[state]}</span>
@@ -276,7 +297,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
           </div>
         )}
 
-        {sections.map((k) => <Fragment key={k}>{k === 'ontwerp' ? ontwerp : k === 'kosten' ? kosten : stappen}</Fragment>)}
+        {sections.map((k) => <Fragment key={k}>{k === 'ontwerp' ? ontwerp : k === 'kosten' ? kosten : k === 'fotos' ? <PhotosSection p={p} /> : stappen}</Fragment>)}
 
         {(otherDeps.length > 0 || dependents.length > 0) && (
           <div className="section">
@@ -292,7 +313,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
           <div className="section-head"><span className="section-label">Notities</span></div>
           {notes || notesOpen ? (
             <div className="card pad">
-              <textarea className="notes" placeholder="Maten, ideeën, links…" value={notes} onChange={(e) => setNotes(e.target.value)} autoFocus={notesOpen && !notes} onBlur={() => setNotesOpen(false)} />
+              <textarea className="notes" placeholder="Maten, ideeën, links…" value={notes} onChange={(e) => setNotes(e.target.value)} autoFocus={notesOpen && !notes} onFocus={() => { typingNotes.current = true; }} onBlur={() => { typingNotes.current = false; setNotesOpen(false); if (p && notes !== p.notes) updateProject(id, { notes }); }} />
             </div>
           ) : (
             <button className="card pad link-btn" style={{ fontSize: 15, textAlign: 'left' }} onClick={() => setNotesOpen(true)}>Notitie toevoegen</button>
@@ -300,6 +321,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
         </div>
       </div>
 
+      {openQuote && <QuoteSheet projectId={id} quoteId={openQuote} onClose={() => setOpenQuote(undefined)} />}
       {choosing && (
         <ActionSheet
           onClose={() => setChoosing(false)}
@@ -315,9 +337,9 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
           onClose={() => setMenu(false)}
           actions={[
             ...(exp ? [{ label: altGroup ? 'Nog een alternatief toevoegen' : 'Alternatief toevoegen', onClick: () => nav.openNew({ alternativeOf: id, room: p.room, deps: p.deps }) }] : []),
-            isGoal ? { label: 'Niet meer als doel', onClick: () => setGoal(undefined) } : { label: 'Instellen als doel', onClick: () => setGoal(id) },
+            ...(isGoal ? [{ label: 'Niet meer als doel', onClick: () => setGoal(undefined) }] : state !== 'afgevallen' && state !== 'klaar' ? [{ label: 'Instellen als doel', onClick: () => setGoal(id) }] : []),
             ...(state === 'klaar' ? [{ label: 'Markeer als niet klaar', onClick: () => reopenProject(id) }] : []),
-            { label: 'Verwijderen', destructive: true, onClick: () => { deleteProject(id); toast('Project verwijderd'); } },
+            { label: 'Verwijderen', destructive: true, onClick: () => { const undo = deleteProject(id); toast(`${p.title} verwijderd`, { label: 'Herstel', onClick: undo }); } },
           ]}
         />
       )}

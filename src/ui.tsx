@@ -28,6 +28,8 @@ const paths: Record<string, ReactNode> = {
   thumbUp: <path d="M7 10v11M3 10h4v11H3zM7 10l4-8a3 3 0 0 1 3 3v4h5.5a2 2 0 0 1 2 2.3l-1.4 8A2 2 0 0 1 18.1 21H7" />,
   thumbDown: <path d="M17 14V3M21 14h-4V3h4zM17 14l-4 8a3 3 0 0 1-3-3v-4H4.5a2 2 0 0 1-2-2.3l1.4-8A2 2 0 0 1 5.9 3H17" />,
   filter: (<><circle cx="12" cy="12" r="9" /><path d="M7.5 9h9M9.5 12.5h5M11 16h2" /></>),
+  phone: <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z" />,
+  mail: (<><rect x="2" y="4" width="20" height="16" rx="2" /><path d="M22 7l-10 6L2 7" /></>),
   star: <path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z" />,
 };
 
@@ -199,19 +201,28 @@ export function ActionSheet({ actions, onClose, title }: { actions: Action[]; on
   );
 }
 
-let toastSetter: ((s: string | undefined) => void) | undefined;
-export function toast(msg: string) {
-  toastSetter?.(msg);
+interface ToastMsg { text: string; action?: { label: string; onClick: () => void }; key: number }
+let toastSetter: ((s: ToastMsg | undefined) => void) | undefined;
+let toastKey = 0;
+/** Korte melding onderin. Met een actie (zoals Herstel) blijft hij wat langer staan. */
+export function toast(text: string, action?: { label: string; onClick: () => void }) {
+  toastSetter?.({ text, action, key: ++toastKey });
 }
 export function ToastHost() {
-  const [msg, setMsg] = useState<string>();
+  const [msg, setMsg] = useState<ToastMsg>();
   toastSetter = setMsg;
   useEffect(() => {
     if (!msg) return;
-    const t = window.setTimeout(() => setMsg(undefined), 2200);
+    const t = window.setTimeout(() => setMsg(undefined), msg.action ? 6000 : 2200);
     return () => window.clearTimeout(t);
   }, [msg]);
-  return msg ? <div className="toast" role="status">{msg}</div> : null;
+  if (!msg) return null;
+  return (
+    <div key={msg.key} className={`toast${msg.action ? ' with-action' : ''}`} role="status">
+      <span>{msg.text}</span>
+      {msg.action && <button className="toast-action" onClick={() => { msg.action!.onClick(); setMsg(undefined); }}>{msg.action.label}</button>}
+    </div>
+  );
 }
 
 export function parseEuro(s: string): number | undefined {

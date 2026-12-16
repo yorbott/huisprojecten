@@ -9,16 +9,38 @@ export interface Dep {
   kind: DepKind;
 }
 
+/**
+ * Lijstjes (stappen, offertes, varianten, foto's) worden per stuk samengevoegd.
+ * `at` = wanneer dit stuk voor het laatst veranderde.
+ */
 export interface Step {
   id: string;
   title: string;
   done: boolean;
+  at?: number;
 }
 
 export interface Quote {
   id: string;
   party: string;
   amount: number;
+  /** telefoonnummer of e-mail */
+  contact?: string;
+  /** geldig tot (yyyy-mm-dd) */
+  validUntil?: string;
+  note?: string;
+  /** foto van de offerte (data-URL of pad op GitHub) */
+  photo?: string;
+  at?: number;
+}
+
+/** Foto van het project zelf: hoe het was, tijdens het werk en hoe het werd. */
+export interface ProjectPhoto {
+  id: string;
+  src: string;
+  phase: 'voor' | 'tijdens' | 'na';
+  createdAt: number;
+  at?: number;
 }
 
 /** Eén uitwerking van een project, om ideeën te vergelijken voordat je kiest. */
@@ -36,6 +58,7 @@ export interface Variant {
   effort?: Effort;
   impact?: number;
   createdAt: number;
+  at?: number;
 }
 
 export interface Project {
@@ -52,15 +75,22 @@ export interface Project {
   costMin?: number;
   costMax?: number;
   quotes: Quote[];
+  /** de offerte waarvoor jullie kozen */
+  chosenQuoteId?: string;
   actualCost?: number;
   doer?: Doer;
+  /** wie het oppakt: een naam, of 'Samen' */
+  who?: string;
+  photos?: ProjectPhoto[];
+  /** verwijderde stappen, offertes, varianten en foto's (id → tijdstip), voor het samenvoegen */
+  removed?: Record<string, number>;
   steps: Step[];
   notes: string;
   variants: Variant[];
   chosenVariantId?: string;
-  /** experimenteel: dit project is een alternatief voor project `alternativeOf` (je doet het een óf het ander) */
+  /** dit project is een alternatief voor project `alternativeOf` (je doet het een óf het ander) */
   alternativeOf?: string;
-  /** experimenteel, alleen op het eerste project van een keuzepunt: welk alternatief je kiest */
+  /** alleen op het eerste project van een keuzepunt: welk alternatief je kiest */
   altChosenId?: string;
   createdAt: number;
   updatedAt: number;
@@ -96,7 +126,10 @@ export interface AppData {
   tombstones?: Record<string, number>;
   /** wanneer het doel voor het laatst is gewijzigd */
   goalAt?: number;
+  /** budget per jaar (jaartal → bedrag) */
+  budgets?: Record<string, number>;
+  budgetsAt?: number;
 }
 
-/** afgevallen = experimenteel: niet gekozen bij een keuzepunt, of hoort bij een tak die afviel */
+/** afgevallen = niet gekozen bij een keuzepunt, of hoort bij een tak die afviel */
 export type ProjectState = 'klaar' | 'bezig' | 'beschikbaar' | 'op_slot' | 'afgevallen';

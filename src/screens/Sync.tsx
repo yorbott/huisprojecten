@@ -3,6 +3,7 @@ import QRCode from 'qrcode-terminal/vendor/QRCode/index.js';
 import QRErrorCorrectLevel from 'qrcode-terminal/vendor/QRCode/QRErrorCorrectLevel.js';
 import { connect, disconnect, pairCode, pairLink, readPairCode, setName, SyncError, syncNow, timeAgo, useSyncConfig, useSyncStatus } from '../sync';
 import { Icon, Sheet, toast } from '../ui';
+import { getData, resetLocal } from '../store';
 
 const TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new';
 const isStandalone = () => window.matchMedia?.('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
@@ -112,12 +113,17 @@ function PasteCode({ onDone }: { onDone: () => void }) {
 /** Koppelen met een code of link van de ander: alleen nog je naam invullen. */
 function JoinForm({ code, onDone }: { code: { repo: string; token: string; from: string }; onDone: () => void }) {
   const [name, setNameInput] = useState('');
+  const local = Object.values(getData().projects);
+  // alleen voorbeeldprojecten? Dan standaard weggooien, anders standaard meenemen
+  const onlySample = local.length > 0 && local.every((p) => p.id.startsWith('s-'));
+  const [keep, setKeep] = useState(!onlySample);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const submit = async () => {
     setBusy(true);
     setError('');
     try {
+      if (local.length && !keep) resetLocal();
       await connect({ repo: code.repo, token: code.token, name });
       toast(code.from ? `Gekoppeld met ${code.from}` : 'Gekoppeld');
       onDone();
@@ -132,7 +138,16 @@ function JoinForm({ code, onDone }: { code: { repo: string; token: string; from:
       <div className="list">
         <div className="form-row"><label className="label" htmlFor="join-naam">Jouw naam</label><input id="join-naam" className="text-input" style={{ textAlign: 'right', width: '55%' }} placeholder="Bijvoorbeeld Lisa" autoFocus value={name} onChange={(e) => setNameInput(e.target.value)} /></div>
       </div>
-      <p className="row-sub" style={{ margin: '0 4px', fontSize: 13, lineHeight: 1.4 }}>Staan er al projecten op deze telefoon? Die worden samengevoegd met die van {code.from || 'de ander'}. Er gaat niets verloren.</p>
+      {local.length > 0 && (
+        <div className="stack" style={{ gap: 6 }}>
+          <span className="row-sub" style={{ padding: '0 4px', fontSize: 13 }}>Op deze telefoon {local.length === 1 ? 'staat al 1 project' : `staan al ${local.length} projecten`}{onlySample ? ' uit het voorbeeldhuis' : ''}.</span>
+          <div className="segmented">
+            <button className={!keep ? 'on' : ''} onClick={() => setKeep(false)}>Weggooien</button>
+            <button className={keep ? 'on' : ''} onClick={() => setKeep(true)}>Meenemen</button>
+          </div>
+          <span className="row-sub" style={{ padding: '0 4px', fontSize: 13 }}>{keep ? `Ze komen erbij, ook op de telefoon van ${code.from || 'de ander'}.` : `Je krijgt alleen de projecten van ${code.from || 'de ander'}.`}</span>
+        </div>
+      )}
       {error && <p style={{ color: 'var(--red)', fontSize: 14, margin: '0 4px' }}>{error}</p>}
       <button className="btn primary" disabled={!name.trim() || busy} onClick={submit}>{busy ? 'Koppelen…' : 'Koppel'}</button>
     </div>

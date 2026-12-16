@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import { derive, pointsFor, wouldCreateCycle } from './logic';
 import { useExperimental } from './flags';
-import type { AppData, Dep, Idea, Project, Quote, Step, Variant } from './types';
+import type { AppData, Dep, Idea, Project, ProjectPhoto, Quote, Step, Variant } from './types';
+import { LIST_KEYS } from './merge';
 
 export const DEFAULT_ROOMS = ['Badkamer', 'Keuken', 'Woonkamer', 'Slaapkamer', 'Zolder', 'Gang en trap', 'Tuin', 'Heel het huis'];
 
@@ -15,6 +16,20 @@ export function emptyData(): AppData {
 }
 
 let data: AppData = emptyData();
+
+/**
+ * Klok voor wijzigingstijden. Loopt de klok van deze telefoon voor of achter, dan corrigeert
+ * 'Samen gebruiken' dat met de tijd van GitHub, zodat de nieuwste wijziging echt wint.
+ */
+const OFFSET_KEY = 'huisprojecten-klokverschil';
+let clockOffset = (() => { try { return Number(localStorage.getItem(OFFSET_KEY)) || 0; } catch { return 0; } })();
+export function clock() {
+  return Date.now() + clockOffset;
+}
+export function setClockOffset(ms: number) {
+  clockOffset = Math.abs(ms) < 2000 ? 0 : Math.round(ms);
+  try { localStorage.setItem(OFFSET_KEY, String(clockOffset)); } catch { /* niet beschikbaar */ }
+}
 let loaded = false;
 const listeners = new Set<() => void>();
 
@@ -119,9 +134,9 @@ export async function loadData() {
 function normalize(d: AppData): AppData {
   const projects: Record<string, Project> = {};
   for (const [id, p] of Object.entries(d.projects ?? {})) {
-    projects[id] = { ...p, deps: p.deps ?? [], quotes: p.quotes ?? [], steps: p.steps ?? [], notes: p.notes ?? '', variants: p.variants ?? [] };
+    projects[id] = { ...p, deps: p.deps ?? [], quotes: p.quotes ?? [], steps: p.steps ?? [], notes: p.notes ?? '', variants: p.variants ?? [], photos: p.photos ?? [] };
   }
-  return { version: 1, projects, goalId: d.goalId, goalAt: d.goalAt, rooms: d.rooms ?? [], lastUnlock: d.lastUnlock, ideas: d.ideas ?? [], tombstones: d.tombstones ?? {} };
+  return { version: 1, projects, goalId: d.goalId, goalAt: d.goalAt, rooms: d.rooms ?? [], lastUnlock: d.lastUnlock, ideas: d.ideas ?? [], tombstones: d.tombstones ?? {}, budgets: d.budgets, budgetsAt: d.budgetsAt };
 }
 
 function emit() {
@@ -154,6 +169,9 @@ export function applyRemote(next: AppData) {
 let actor = '';
 export function setActor(name: string) {
   actor = name;
+}
+export function getActor() {
+  return actor;
 }
 
 function stamp(keys: string[], times: Record<string, number> | undefined, now: number) {
@@ -194,7 +212,7 @@ export function getData() {
 /* ---------- Acties ---------- */
 
 export function uid() {
-  return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+  return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); // uid: alleen uniek, geen tijd
 }
 
 export type ProjectInput = Omit<Project, 'id' | 'createdAt' | 'updatedAt' | 'status' | 'quotes' | 'steps' | 'notes' | 'variants'> &
@@ -202,7 +220,7 @@ export type ProjectInput = Omit<Project, 'id' | 'createdAt' | 'updatedAt' | 'sta
 
 export function createProject(input: ProjectInput): string {
   const id = uid();
-  const now = Date.now();
+  const now = clock();
   const base: Project = { quotes: [], steps: [], notes: '', variants: [], ...input, id, status: 'open', createdAt: now, updatedAt: now, ...(actor ? { updatedBy: actor } : {}) };
   const p: Project = { ...base, fieldTimes: stamp(Object.keys(base), undefined, now) };
   commit({ ...data, projects: { ...data.projects, [id]: p }, rooms: addRoom(data.rooms, p.room) });
@@ -214,40 +232,81 @@ function addRoom(rooms: string[], room: string) {
   return [...rooms, room];
 }
 
+type Item = { id: string; at?: number };
+const sameItem = (a: Item, b: Item) => JSON.stringify({ ...a, at: 0 }) === JSON.stringify({ ...b, at: 0 });
+
+/** Geeft gewijzigde stukken in een lijst een eigen tijd, en onthoudt wat er is weggehaald. */
+function stampLists(cur: Project, patch: Partial<Project>, now: number): Partial<Project> {
+  const out: Record<string, unknown> = { ...patch };
+  let removed = cur.removed;
+  for (const k of LIST_KEYS) {
+    if (!(k in patch)) continue;
+    const before = new Map(((cur as unknown as Record<string, Item[] | undefined>)[k] ?? []).map((it) => [it.id, it]));
+    const list = ((patch as unknown as Record<string, Item[] | undefined>)[k] ?? []).map((it) => {
+      const old = before.get(it.id);
+      return old && sameItem(old, it) ? { ...it, at: old.at } : { ...it, at: now };
+    });
+    for (const id of before.keys()) if (!list.some((it) => it.id === id)) removed = { ...removed, [id]: now };
+    out[k] = list;
+  }
+  if (removed !== cur.removed) out.removed = removed;
+  return out as Partial<Project>;
+}
+
 export function updateProject(id: string, patch: Partial<Project>) {
   const cur = data.projects[id];
   if (!cur) return;
-  const now = Date.now();
-  const full = actor ? { ...patch, updatedBy: actor } : patch;
+  const now = clock();
+  const withLists = stampLists(cur, patch, now);
+  const full = actor ? { ...withLists, updatedBy: actor } : withLists;
   const next = { ...cur, ...full, updatedAt: now, fieldTimes: stamp(Object.keys(full), cur.fieldTimes, now) };
   commit({ ...data, projects: { ...data.projects, [id]: next }, rooms: addRoom(data.rooms, next.room) });
 }
 
-export function deleteProject(id: string) {
-  const now = Date.now();
+/**
+ * Verwijdert een project. Andere projecten houden hun koppeling ernaar (die wordt genegeerd),
+ * zodat alles terugkomt als het project hersteld wordt. Geeft een functie terug om het ongedaan te maken.
+ */
+export function deleteProject(id: string): () => void {
+  const now = clock();
+  const before = data;
   const projects: Record<string, Project> = {};
   // was dit het eerste project van een keuzepunt? dan wordt het volgende alternatief het eerste
   const followers = Object.values(data.projects).filter((x) => x.id !== id && x.alternativeOf === id).map((x) => x.id);
   const head = followers[0];
+  const touched: string[] = [id];
   for (const [k, p] of Object.entries(data.projects)) {
     if (k === id) continue;
     let next = p;
-    if (p.deps.some((d) => d.id === id)) next = { ...next, deps: next.deps.filter((d) => d.id !== id), updatedAt: now, fieldTimes: stamp(['deps'], next.fieldTimes, now) };
     if (k === head) next = { ...next, alternativeOf: undefined, altChosenId: data.projects[id].altChosenId === id ? undefined : data.projects[id].altChosenId, updatedAt: now, fieldTimes: stamp(['alternativeOf', 'altChosenId'], next.fieldTimes, now) };
     else if (head && p.alternativeOf === id) next = { ...next, alternativeOf: head, updatedAt: now, fieldTimes: stamp(['alternativeOf'], next.fieldTimes, now) };
     else if (p.altChosenId === id) next = { ...next, altChosenId: undefined, updatedAt: now, fieldTimes: stamp(['altChosenId'], next.fieldTimes, now) };
+    if (next !== p) touched.push(k);
     projects[k] = next;
   }
   const goalGone = data.goalId === id;
   commit({ ...data, projects, goalId: goalGone ? undefined : data.goalId, goalAt: goalGone ? now : data.goalAt, tombstones: { ...data.tombstones, [id]: now } });
+  return () => restoreProjects(touched.map((k) => before.projects[k]).filter(Boolean), goalGone ? id : undefined);
+}
+
+/** Zet projecten terug zoals ze waren, als nieuwste versie (zodat ook de andere telefoon ze terugkrijgt). */
+function restoreProjects(list: Project[], goalId?: string) {
+  const now = clock();
+  const projects = { ...data.projects };
+  const tombstones = { ...data.tombstones };
+  for (const p of list) {
+    delete tombstones[p.id];
+    projects[p.id] = { ...p, updatedAt: now, fieldTimes: stamp(Object.keys(p).filter((k) => k !== 'fieldTimes'), p.fieldTimes, now) };
+  }
+  commit({ ...data, projects, tombstones, ...(goalId ? { goalId, goalAt: now } : {}) });
 }
 
 export function setGoal(id: string | undefined) {
-  commit({ ...data, goalId: id, goalAt: Date.now() });
+  commit({ ...data, goalId: id, goalAt: clock() });
 }
 
 export function startProject(id: string) {
-  updateProject(id, { status: 'bezig', startedAt: Date.now() });
+  updateProject(id, { status: 'bezig', startedAt: clock() });
 }
 
 export interface CompletionResult {
@@ -260,7 +319,7 @@ export interface CompletionResult {
 export function completeProject(id: string): CompletionResult {
   const before = derive(data);
   const p = data.projects[id];
-  const now = Date.now();
+  const now = clock();
   const extra = actor ? { completedBy: actor, updatedBy: actor } : {};
   const next = { ...p, status: 'klaar' as const, completedAt: now, updatedAt: now, ...extra, fieldTimes: stamp(['status', 'completedAt', ...Object.keys(extra)], p.fieldTimes, now) };
   const projects = { ...data.projects, [id]: next };
@@ -271,7 +330,7 @@ export function completeProject(id: string): CompletionResult {
   const nextData: AppData = {
     ...data,
     projects,
-    lastUnlock: unlocked.length ? { fromTitle: p.title, ids: unlocked, at: Date.now() } : data.lastUnlock,
+    lastUnlock: unlocked.length ? { fromTitle: p.title, ids: unlocked, at: clock() } : data.lastUnlock,
   };
   commit(nextData);
   return { points: pointsFor(p), unlocked, levelBefore: before.level.level, levelAfter: after.level.level };
@@ -321,14 +380,46 @@ export function addQuote(id: string, party: string, amount: number) {
 
 export function removeQuote(id: string, quoteId: string) {
   const p = data.projects[id];
-  updateProject(id, { quotes: p.quotes.filter((q) => q.id !== quoteId) });
+  updateProject(id, { quotes: p.quotes.filter((q) => q.id !== quoteId), ...(p.chosenQuoteId === quoteId ? { chosenQuoteId: undefined } : {}) });
+}
+
+export function updateQuote(id: string, quoteId: string, patch: Partial<Quote>) {
+  const p = data.projects[id];
+  if (!p) return;
+  updateProject(id, { quotes: p.quotes.map((q) => (q.id === quoteId ? { ...q, ...patch } : q)) });
+}
+
+export function chooseQuote(id: string, quoteId: string | undefined) {
+  updateProject(id, { chosenQuoteId: quoteId });
+}
+
+/* ---------- Foto's van het project ---------- */
+
+export function addProjectPhotos(id: string, srcs: string[]) {
+  const p = data.projects[id];
+  if (!p || !srcs.length) return;
+  const phase: ProjectPhoto['phase'] = p.status === 'klaar' ? 'na' : p.status === 'bezig' ? 'tijdens' : 'voor';
+  const now = clock();
+  updateProject(id, { photos: [...(p.photos ?? []), ...srcs.map((src) => ({ id: uid(), src, phase, createdAt: now }))] });
+}
+
+export function updateProjectPhoto(id: string, photoId: string, patch: Partial<ProjectPhoto>) {
+  const p = data.projects[id];
+  if (!p) return;
+  updateProject(id, { photos: (p.photos ?? []).map((x) => (x.id === photoId ? { ...x, ...patch } : x)) });
+}
+
+export function removeProjectPhoto(id: string, photoId: string) {
+  const p = data.projects[id];
+  if (!p) return;
+  updateProject(id, { photos: (p.photos ?? []).filter((x) => x.id !== photoId) });
 }
 
 /* ---------- Varianten ---------- */
 
 export function addVariant(id: string): string {
   const p = data.projects[id];
-  const v: Variant = { id: uid(), title: '', photos: [], pros: [], cons: [], notes: '', createdAt: Date.now() };
+  const v: Variant = { id: uid(), title: '', photos: [], pros: [], cons: [], notes: '', createdAt: clock() };
   updateProject(id, { variants: [...p.variants, v] });
   return v.id;
 }
@@ -401,23 +492,34 @@ export function chooseAlternative(id: string, chosen: string | undefined) {
 }
 
 export function addIdea(text: string) {
-  const idea: Idea = { id: uid(), text, createdAt: Date.now() };
+  const idea: Idea = { id: uid(), text, createdAt: clock() };
   commit({ ...data, ideas: [idea, ...data.ideas] });
 }
 
 export function removeIdea(id: string) {
-  commit({ ...data, ideas: data.ideas.filter((i) => i.id !== id), tombstones: { ...data.tombstones, [id]: Date.now() } });
+  commit({ ...data, ideas: data.ideas.filter((i) => i.id !== id), tombstones: { ...data.tombstones, [id]: clock() } });
 }
 
 /** Vervangt lokale foto's door hun pad in de gedeelde opslag (zelfde foto, dus geen nieuwe wijziging). */
+/** Alle foto's in een project: van varianten, offertes en het project zelf. */
+export function photosOf(p: Project): string[] {
+  return [...p.variants.flatMap((v) => v.photos), ...p.quotes.map((q) => q.photo).filter((x): x is string => !!x), ...(p.photos ?? []).map((x) => x.src)];
+}
+
 export function replacePhotoRefs(map: Map<string, string>) {
   if (!map.size) return;
   const projects: Record<string, Project> = {};
   let changed = false;
+  const swap = (ph: string) => map.get(ph) ?? ph;
   for (const [id, p] of Object.entries(data.projects)) {
-    if (!p.variants.some((v) => v.photos.some((ph) => map.has(ph)))) { projects[id] = p; continue; }
+    if (!photosOf(p).some((ph) => map.has(ph))) { projects[id] = p; continue; }
     changed = true;
-    projects[id] = { ...p, variants: p.variants.map((v) => ({ ...v, photos: v.photos.map((ph) => map.get(ph) ?? ph) })) };
+    projects[id] = {
+      ...p,
+      variants: p.variants.map((v) => ({ ...v, photos: v.photos.map(swap) })),
+      quotes: p.quotes.map((q) => (q.photo ? { ...q, photo: swap(q.photo) } : q)),
+      photos: (p.photos ?? []).map((x) => ({ ...x, src: swap(x.src) })),
+    };
   }
   if (changed) applyRemote({ ...data, projects });
 }
@@ -441,7 +543,7 @@ export function setHideDone(value: boolean) {
 /* ---------- Back-up ---------- */
 
 export function replaceAll(next: AppData) {
-  const now = Date.now();
+  const now = clock();
   const n = normalize(next);
   const tombstones = { ...data.tombstones, ...n.tombstones };
   for (const id of Object.keys(data.projects)) if (!n.projects[id]) tombstones[id] = now;
@@ -452,6 +554,54 @@ export function replaceAll(next: AppData) {
     projects[id] = { ...p, updatedAt: now, fieldTimes: stamp(Object.keys(p).filter((k) => k !== 'fieldTimes'), undefined, now) };
   }
   commit({ ...n, projects, tombstones, goalAt: now });
+}
+
+/* ---------- Ruimtes ---------- */
+
+/** Hernoemt een ruimte bij alle projecten. Bestaat de nieuwe naam al, dan worden ze samengevoegd. */
+export function renameRoom(from: string, to: string) {
+  const name = to.trim();
+  if (!name || name === from) return;
+  for (const p of Object.values(data.projects)) if ((p.room || '') === from) updateProject(p.id, { room: name });
+  commit({ ...data, rooms: addRoom(data.rooms.filter((r) => r !== from), name) });
+}
+
+/* ---------- Budget ---------- */
+
+export function setBudget(year: number, amount: number | undefined) {
+  const budgets = { ...(data.budgets ?? {}) };
+  if (amount == null) delete budgets[year]; else budgets[year] = amount;
+  commit({ ...data, budgets, budgetsAt: clock() });
+}
+
+/* ---------- Opnieuw beginnen en back-ups ---------- */
+
+/** Wist alleen deze telefoon, zonder dat het als verwijderen naar de ander gaat (bij koppelen). */
+export function resetLocal() {
+  commit(emptyData());
+}
+
+/**
+ * Back-up terugzetten terwijl jullie samen gebruiken: alleen aanvullen wat ontbreekt,
+ * zodat nieuwer werk (ook van de ander) blijft staan. Geeft het aantal teruggezette projecten.
+ */
+export function restoreBackup(text: string): number | undefined {
+  try {
+    const parsed = JSON.parse(text) as AppData;
+    if (parsed.version !== 1 || typeof parsed.projects !== 'object') return undefined;
+    const backup = normalize(parsed);
+    const missing = Object.values(backup.projects).filter((p) => !data.projects[p.id]);
+    const ideas = backup.ideas.filter((i) => !data.ideas.some((x) => x.id === i.id));
+    if (missing.length) restoreProjects(missing);
+    if (ideas.length) {
+      const tombstones = { ...data.tombstones };
+      for (const i of ideas) delete tombstones[i.id];
+      commit({ ...data, ideas: [...ideas, ...data.ideas], tombstones });
+    }
+    return missing.length;
+  } catch {
+    return undefined;
+  }
 }
 
 export function exportJson(): string {

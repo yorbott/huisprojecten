@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { effortOf, estimate, formatRange, impactOf, nameWithRoom, pendingChoice, roomOf, variantEstimate, type Derived, type Traject } from '../logic';
-import { setHideDone, useData, useDerived, useHideDone } from '../store';
+import { renameRoom, setGoal, setHideDone, useData, useDerived, useHideDone } from '../store';
 import type { AppData, Effort } from '../types';
 import { letter } from './Variants';
 import { useExperimental } from '../flags';
-import { Icon, ProjectIcon, ScreenShell, STATE_LABEL } from '../ui';
+import { Icon, ProjectIcon, ScreenShell, Sheet, STATE_LABEL, toast } from '../ui';
 import type { Nav } from '../App';
 
 /** Eén korte regel onder een project, met de vaste woorden Kan nu · Bezig · Wacht · Klaar. */
@@ -78,13 +78,42 @@ function RouteCard({ nav }: { nav: Nav }) {
   const d = useDerived();
   const [open, setOpenState] = useState(() => { try { return localStorage.getItem(GOAL_OPEN_KEY) === '1'; } catch { return false; } });
   const setOpen = (v: boolean) => { setOpenState(v); try { localStorage.setItem(GOAL_OPEN_KEY, v ? '1' : '0'); } catch { /* niet beschikbaar */ } };
+  const [picking, setPicking] = useState(false);
   const goal = data.goalId ? data.projects[data.goalId] : undefined;
+  const picker = picking && <GoalPickerSheet onClose={() => setPicking(false)} />;
   if (!goal) {
     return (
-      <div className="card pad row-sub" style={{ fontSize: 13, display: 'flex', gap: 10, alignItems: 'center' }}>
-        <span style={{ color: 'var(--accent)' }}><Icon name="flag" size={20} /></span>
-        Heb je een droomproject? Open het en kies ⋯ › Instellen als doel. Dan zie je hier stap voor stap hoe je er komt.
-      </div>
+      <>
+        <button className="card pad tappable goal-empty" onClick={() => setPicking(true)}>
+          <span style={{ color: 'var(--accent)', display: 'flex' }}><Icon name="flag" size={20} /></span>
+          <span className="row-main"><span style={{ fontSize: 15, fontWeight: 600 }}>Kies een doel</span><span className="row-sub" style={{ fontSize: 13 }}>Dan zie je hier stap voor stap hoe je er komt</span></span>
+          <span className="chev"><Icon name="chevronRight" size={16} stroke={2.5} /></span>
+        </button>
+        {picker}
+      </>
+    );
+  }
+  if (goal.status === 'klaar' || d.state[goal.id] === 'afgevallen') {
+    // bereikt, of het doel viel af bij een keuze: tijd voor een nieuw doel
+    const reachedNow = goal.status === 'klaar';
+    const chosen = d.alt.chosen[d.alt.rootOf[goal.id]];
+    return (
+      <>
+        <div className={`card traject-card doel-card${reachedNow ? ' reached' : ''}`}>
+          <div className="traject-head">
+            <span className="route-flag" style={{ background: reachedNow ? 'var(--green)' : 'var(--text-3)' }}><Icon name={reachedNow ? 'check' : 'flag'} size={20} stroke={2.4} /></span>
+            <span className="row-main" style={{ gap: 2 }}>
+              <span className="row-sub" style={{ fontSize: 12, fontWeight: 600, letterSpacing: 0.3, textTransform: 'uppercase' }}>{reachedNow ? 'Doel bereikt' : 'Doel valt af'}</span>
+              <span style={{ fontSize: 18, fontWeight: 700 }}>{goal.title}</span>
+              {!reachedNow && <span className="row-sub" style={{ fontSize: 13 }}>{chosen && chosen !== goal.id ? `Je koos ${nameWithRoom(data.projects[chosen])}` : 'Het hoort bij een keuze die je niet maakte'}</span>}
+            </span>
+          </div>
+          <div style={{ padding: '0 14px 14px' }}>
+            <button className="btn primary" style={{ height: 44, fontSize: 15 }} onClick={() => setPicking(true)}>Nieuw doel kiezen</button>
+          </div>
+        </div>
+        {picker}
+      </>
     );
   }
   const left = d.route.size;
@@ -121,6 +150,43 @@ function RouteCard({ nav }: { nav: Nav }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** Kies een (nieuw) doel uit de projecten die nog open staan. */
+function GoalPickerSheet({ onClose }: { onClose: () => void }) {
+  const data = useData();
+  const d = useDerived();
+  const [q, setQ] = useState('');
+  const list = Object.values(data.projects)
+    .filter((p) => p.status !== 'klaar' && d.state[p.id] !== 'afgevallen' && p.id !== data.goalId)
+    .filter((p) => !q || `${p.title} ${p.room}`.toLowerCase().includes(q.toLowerCase()))
+    .sort((a, b) => (impactOf(b) ?? 3) - (impactOf(a) ?? 3) || a.title.localeCompare(b.title, 'nl'));
+  return (
+    <Sheet top onClose={onClose}>
+      {(close) => (
+        <>
+          <div className="sheet-header">
+            <button style={{ textAlign: 'left' }} onClick={close}>Annuleer</button>
+            <span className="title">Kies een doel</span>
+            <span />
+          </div>
+          <div className="sheet-body">
+            <input className="search" placeholder="Zoek een project" value={q} onChange={(e) => setQ(e.target.value)} />
+            <div className="list">
+              {list.map((p) => (
+                <button key={p.id} className="row tappable" onClick={() => { setGoal(p.id); close(); }}>
+                  <ProjectIcon p={p} size={30} state={d.state[p.id]} />
+                  <span className="row-main"><span style={{ fontSize: 15 }}>{p.title}</span><span className="row-sub">{[p.room, STATE_LABEL[d.state[p.id]]].join(' · ')}</span></span>
+                </button>
+              ))}
+              {!list.length && <div className="row row-sub">Geen projecten gevonden.</div>}
+            </div>
+            {data.goalId && <button className="btn danger" onClick={() => { setGoal(undefined); close(); }}>Geen doel</button>}
+          </div>
+        </>
+      )}
+    </Sheet>
   );
 }
 
@@ -189,22 +255,56 @@ function ProjectTree({ ids, room, nav, goalId, nextId }: { ids: string[]; /** ru
   const groupOf = (id: string) => (d.alt.members[d.alt.rootOf[id]] ? d.alt.rootOf[id] : id);
   const memberIndex = (id: string) => d.alt.members[groupOf(id)]?.indexOf(id) ?? 0;
 
+  // hoeveel kaartjes passen er naast elkaar? Meer dan dat op één stap: dan door op een volgende rij
+  const outerRef = useRef<HTMLDivElement>(null);
+  const [avail, setAvail] = useState(330);
+  useLayoutEffect(() => {
+    const el = outerRef.current;
+    if (!el) return;
+    const measure = () => setAvail(el.clientWidth - 24);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const maxN = Math.max(2, Math.floor((avail + GAP_X) / (NODE_W + GAP_X)));
+
   const depthKeys = [...new Set(ids.map((i) => d.depth[i]))].sort((x, y) => x - y);
   const rowOf: Record<string, number> = {};
-  for (const id of ids) rowOf[id] = depthKeys.indexOf(d.depth[id]);
-  const rows: TreeItem[][] = depthKeys.map(() => []);
+  const rowDepth: number[] = [];
+  let rowCount = 0;
+  for (const k of depthKeys) {
+    // alternatieven blijven bij elkaar op dezelfde rij
+    const units = new Map<string, string[]>();
+    for (const id of ids.filter((i) => d.depth[i] === k).sort((a, b) => data.projects[a].title.localeCompare(data.projects[b].title, 'nl'))) {
+      units.set(groupOf(id), [...(units.get(groupOf(id)) ?? []), id]);
+    }
+    let inRow = 0;
+    for (const u of units.values()) {
+      if (inRow > 0 && inRow + u.length > maxN) { rowCount++; inRow = 0; }
+      for (const id of u) rowOf[id] = rowCount;
+      rowDepth[rowCount] = k;
+      inRow += u.length;
+    }
+    rowCount++;
+  }
+  const rows: TreeItem[][] = Array.from({ length: rowCount }, () => []);
   for (const id of ids) rows[rowOf[id]].push({ key: id, id, w: NODE_W });
 
   const edges = ids.flatMap((id) => data.projects[id].deps.filter((x) => inT.has(x.id) && rowOf[x.id] < rowOf[id]).map((x) => ({ from: x.id, to: id, soft: x.kind === 'soft' })));
   // elke lijn als ketting van rij naar rij, met een tussenpunt in elke overgeslagen rij
   const chains = edges.map((e, i) => {
     const chain = [e.from];
-    for (let r = rowOf[e.from] + 1; r < rowOf[e.to]; r++) { const k = `~${i}~${r}`; rows[r].push({ key: k, w: LANE_W }); chain.push(k); }
+    for (let r = rowOf[e.from] + 1; r < rowOf[e.to]; r++) {
+      // een doorgeschoven rij van dezelfde stap: de lijn loopt door de opening tussen de kaartjes, zonder eigen baan
+      if (rowDepth[r] === d.depth[e.to]) { chain.push(`@${r}`); continue; }
+      const k = `~${i}~${r}`; rows[r].push({ key: k, w: LANE_W }); chain.push(k);
+    }
     chain.push(e.to);
     return chain;
   });
   const parentsOf: Record<string, string[]> = {};
-  for (const c of chains) for (let i = 1; i < c.length; i++) (parentsOf[c[i]] ??= []).push(c[i - 1]);
+  for (const c0 of chains) { const c = c0.filter((k) => !k.startsWith('@')); for (let i = 1; i < c.length; i++) (parentsOf[c[i]] ??= []).push(c[i - 1]); }
 
   // volgorde en plek per rij: zo dicht mogelijk onder wat ervoor moet, alternatieven naast elkaar
   const cx: Record<string, number> = {};
@@ -240,6 +340,14 @@ function ProjectTree({ ids, room, nav, goalId, nextId }: { ids: string[]; /** ru
   const width = Math.ceil(maxX - minX);
   const height = rows.length * NODE_H + (rows.length - 1) * GAP_Y;
   const X = (k: string) => cx[k] - minX;
+  /** de opening in rij r die het dichtst bij x ligt */
+  const gapNear = (r: number, x: number) => {
+    const row = ordered[r];
+    const gaps = [X(row[0].key) - row[0].w / 2 - GAP_X / 2, X(row[row.length - 1].key) + row[row.length - 1].w / 2 + GAP_X / 2];
+    for (let i = 1; i < row.length; i++) gaps.push((X(row[i - 1].key) + row[i - 1].w / 2 + X(row[i].key) - row[i].w / 2) / 2);
+    return gaps.reduce((best, g) => (Math.abs(g - x) < Math.abs(best - x) ? g : best));
+  };
+  const posOf = (c: string[], k: string) => (k.startsWith('@') ? X(c[0]) : X(k));
   const top = (r: number) => r * (NODE_H + GAP_Y);
 
   // aansluitpunten: meerdere lijnen naast elkaar op de kaart, op volgorde van waar ze vandaan komen
@@ -247,9 +355,9 @@ function ProjectTree({ ids, room, nav, goalId, nextId }: { ids: string[]; /** ru
   const portOut: Record<string, number> = {};
   const spread = (n: number, i: number) => (n < 2 ? 0 : (i - (n - 1) / 2) * Math.min(18, (NODE_W - 44) / (n - 1)));
   for (const id of ids) {
-    const inc = chains.map((c, i) => ({ c, i })).filter(({ c }) => c[c.length - 1] === id).sort((a2, b2) => X(a2.c[a2.c.length - 2]) - X(b2.c[b2.c.length - 2]));
+    const inc = chains.map((c, i) => ({ c, i })).filter(({ c }) => c[c.length - 1] === id).sort((a2, b2) => posOf(a2.c, a2.c[a2.c.length - 2]) - posOf(b2.c, b2.c[b2.c.length - 2]));
     inc.forEach(({ i }, k) => { portIn[i] = X(id) + spread(inc.length, k); });
-    const out = chains.map((c, i) => ({ c, i })).filter(({ c }) => c[0] === id).sort((a2, b2) => X(a2.c[1]) - X(b2.c[1]));
+    const out = chains.map((c, i) => ({ c, i })).filter(({ c }) => c[0] === id).sort((a2, b2) => posOf(a2.c, a2.c[1]) - posOf(b2.c, b2.c[1]) || X(a2.c[a2.c.length - 1]) - X(b2.c[b2.c.length - 1]));
     out.forEach(({ i }, k) => { portOut[i] = X(id) + spread(out.length, k); });
   }
   const pathFor = (c: string[], i: number) => {
@@ -259,7 +367,7 @@ function ProjectTree({ ids, room, nav, goalId, nextId }: { ids: string[]; /** ru
     for (let k = 1; k < c.length; k++) {
       const last = k === c.length - 1;
       const r = rowOf[c[0]] + k;
-      const nx = last ? portIn[i] : X(c[k]);
+      const nx = last ? portIn[i] : c[k].startsWith('@') ? gapNear(r, x) : X(c[k]);
       const ny = top(r);
       const my = (y + ny) / 2;
       dPath += ` C${x},${my} ${nx},${my} ${nx},${ny}`;
@@ -285,7 +393,7 @@ function ProjectTree({ ids, room, nav, goalId, nextId }: { ids: string[]; /** ru
   useLayoutEffect(() => { const el = scrollRef.current; if (el) el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2; }, [width]);
 
   return (
-    <div style={{ padding: '4px 12px 10px' }}>
+    <div ref={outerRef} style={{ padding: '4px 12px 10px' }}>
       <div className="tree-scroll" ref={scrollRef}>
         <div className="tree" style={{ width, height }}>
           <svg className="tree-lines" width={width} height={height} aria-hidden="true">
@@ -323,7 +431,8 @@ function LosseKlussen({ nav }: { nav: Nav }) {
   const d = useDerived();
   const hide = useHideDone();
   const [open, setOpen] = useState(false);
-  const losse = d.losse.filter((i) => i !== data.goalId); // je doel staat al bovenaan
+  const goal = data.goalId ? data.projects[data.goalId] : undefined;
+  const losse = d.losse.filter((i) => !(i === data.goalId && goal?.status !== 'klaar' && d.state[i] !== 'afgevallen')); // je doel staat al bovenaan
   const openIds = losse.filter((i) => data.projects[i].status !== 'klaar');
   const done = losse.length - openIds.length;
   const shown = hide ? openIds : losse;
@@ -346,7 +455,9 @@ function Trajecten({ nav }: { nav: Nav }) {
   const d = useDerived();
   const hide = useHideDone();
   const data = useData();
-  const goalT = data.goalId && data.projects[data.goalId] ? d.trajectOf[data.goalId] : undefined;
+  const goal = data.goalId ? data.projects[data.goalId] : undefined;
+  const goalActive = !!goal && goal.status !== 'klaar' && d.state[goal.id] !== 'afgevallen';
+  const goalT = goalActive ? d.trajectOf[goal!.id] : undefined;
   const list = d.trajecten.filter((t) => t.id !== goalT);
   const active = list.filter((t) => t.done < t.ids.length);
   const finished = list.filter((t) => t.done === t.ids.length);
@@ -357,7 +468,7 @@ function Trajecten({ nav }: { nav: Nav }) {
         <div className="section-head" style={{ paddingTop: 10 }}><span className="section-label">Alle projecten</span></div>
       )}
       {active.map((t) => <TrajectCard key={t.id} t={t} nav={nav} />)}
-      {d.losse.some((i) => i !== data.goalId) && <LosseKlussen nav={nav} />}
+      {d.losse.some((i) => !(goalActive && i === data.goalId)) && <LosseKlussen nav={nav} />}
       {!hide && finished.map((t) => <TrajectCard key={t.id} t={t} nav={nav} />)}
       <HiddenNote />
       {d.trajecten.length === 0 && (
@@ -446,15 +557,36 @@ function Matrix({ nav }: { nav: Nav }) {
       const key = `${e.effort ?? 'M'}-${e.impact ?? 3}`;
       cells.set(key, [...(cells.get(key) ?? []), e]);
     }
-    for (const [key, list] of cells) {
-      const [effort, impactS] = key.split('-');
-      const col = EFFORTS.indexOf(effort as (typeof EFFORTS)[number]);
+    // een rooster binnen een rechthoek (in procenten van de matrix)
+    const grid = (list: Entry[], x0: number, x1: number, y0: number, y1: number) => {
+      const perRow = Math.max(1, Math.min(list.length, Math.ceil(Math.sqrt((list.length * (x1 - x0)) / Math.max(1, y1 - y0)))));
+      const rows = Math.ceil(list.length / perRow);
+      const sx = Math.min(8.5, perRow > 1 ? (x1 - x0) / (perRow - 1) : 0);
+      const sy = Math.min(9, rows > 1 ? (y1 - y0) / (rows - 1) : 0);
       list.forEach((e, i) => {
-        const perRow = 3;
-        const cx = (col + 0.5) / 4 * 100 + ((i % perRow) - (Math.min(list.length, perRow) - 1) / 2) * 8.5;
-        const cy = impactY(Number(impactS)) + (Math.floor(i / perRow) - (Math.ceil(list.length / perRow) - 1) / 2) * 9;
-        placed.push({ e, x: cx, y: cy });
+        const inRow = Math.min(perRow, list.length - Math.floor(i / perRow) * perRow);
+        placed.push({ e, x: (x0 + x1) / 2 + ((i % perRow) - (inRow - 1) / 2) * sx, y: (y0 + y1) / 2 + (Math.floor(i / perRow) - (rows - 1) / 2) * sy });
       });
+    };
+    const fits = (n: number, w: number, h: number) => n <= Math.max(1, Math.floor(w / 7.5) + 1) * Math.max(1, Math.floor(h / 8.5) + 1);
+    // per kolom en helft: past alles in de eigen vakjes? Anders samen in de hele kolom van dat vlak
+    for (let col = 0; col < 4; col++) {
+      for (const top of [true, false]) {
+        const impacts = top ? [5, 4] : [3, 2, 1];
+        const bandH = top ? 25 : 50 / 3;
+        const x0 = col * 25 + 3.5, x1 = (col + 1) * 25 - 3.5;
+        const per = impacts.map((imp) => cells.get(`${EFFORTS[col]}-${imp}`) ?? []);
+        const crowded = per.some((list) => !fits(list.length, x1 - x0, bandH - 8));
+        if (crowded) {
+          grid(per.flat(), x0, x1, top ? 10 : 54, top ? 46 : 88); // ruimte voor de naam van het vlak
+        } else {
+          per.forEach((list, j) => {
+            if (!list.length) return;
+            const y0 = (top ? 0 : 50) + j * bandH + 4;
+            grid(list, x0, x1, y0, y0 + bandH - 8);
+          });
+        }
+      }
     }
   } else {
     // bolletjes die te dicht op elkaar komen, schuiven een rijtje op
@@ -463,6 +595,8 @@ function Matrix({ nav }: { nav: Nav }) {
       const x = costX(e.cost!);
       let y = impactY(e.impact ?? 3);
       for (let k = 1; taken.some((t) => Math.abs(t.x - x) < 8.5 && Math.abs(t.y - y) < 8) && k < 8; k++) y = impactY(e.impact ?? 3) + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 8.5;
+      // nooit over de middellijn: bovenste helft blijft boven, onderste onder
+      y = (e.impact ?? 3) >= 4 ? Math.min(46, Math.max(4, y)) : Math.min(96, Math.max(54, y));
       taken.push({ x, y });
       placed.push({ e, x, y });
     }
@@ -591,8 +725,44 @@ export function PlanScreen({ nav }: { nav: Nav }) {
   );
 }
 
+/** Ruimte hernoemen; geldt voor alle projecten in die ruimte. */
+function RoomSheet({ room, onClose }: { room: string; onClose: () => void }) {
+  const data = useData();
+  const none = room === 'Zonder ruimte';
+  const [name, setName] = useState(none ? '' : room);
+  const n = Object.values(data.projects).filter((p) => (p.room || 'Zonder ruimte') === room).length;
+  const exists = Object.values(data.projects).some((p) => p.room === name.trim()) && name.trim() !== room;
+  const save = (close: () => void) => {
+    if (!name.trim() || name.trim() === room) { close(); return; }
+    renameRoom(none ? '' : room, name.trim());
+    toast(exists ? `Samengevoegd met ${name.trim()}` : 'Ruimte hernoemd');
+    close();
+  };
+  return (
+    <Sheet onClose={onClose}>
+      {(close) => (
+        <>
+          <div className="sheet-header">
+            <button style={{ textAlign: 'left' }} onClick={close}>Annuleer</button>
+            <span className="title">{none ? 'Ruimte geven' : 'Ruimte hernoemen'}</span>
+            <button style={{ textAlign: 'right', fontWeight: 600 }} disabled={!name.trim()} onClick={() => save(close)}>Bewaar</button>
+          </div>
+          <div className="sheet-body">
+            <input className="text-input big" placeholder="Naam van de ruimte" value={name} autoFocus onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') save(close); }} enterKeyHint="done" />
+            <span className="row-sub" style={{ padding: '0 4px' }}>
+              {exists ? `${name.trim()} bestaat al; de ${n} ${n === 1 ? 'project wordt' : 'projecten worden'} samengevoegd.` : `Geldt voor ${n} ${n === 1 ? 'project' : 'projecten'}.`}
+            </span>
+          </div>
+        </>
+      )}
+    </Sheet>
+  );
+}
+
 export function RuimtesScreen({ nav }: { nav: Nav }) {
   const data = useData();
+  const [renaming, setRenaming] = useState<string>();
   const d = useDerived();
   const hide = useHideDone();
   const groups = new Map<string, string[]>();
@@ -614,7 +784,7 @@ export function RuimtesScreen({ nav }: { nav: Nav }) {
           return (
             <div className="section" key={r}>
               <div className="section-head">
-                <span className="section-label">{r}</span>
+                <button className="section-label room-btn" onClick={() => setRenaming(r)} aria-label={`${r} hernoemen`}>{r}<Icon name="pencil" size={12} stroke={2.4} /></button>
                 <span className="section-meta">{done} van {all.length} klaar</span>
               </div>
               <div className="list">{ids.map((id) => <Row key={id} id={id} nav={nav} showRoom={false} />)}</div>
@@ -623,6 +793,7 @@ export function RuimtesScreen({ nav }: { nav: Nav }) {
         })}
         <HiddenNote />
       </div>
+      {renaming && <RoomSheet room={renaming} onClose={() => setRenaming(undefined)} />}
     </ScreenShell>
   );
 }

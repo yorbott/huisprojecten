@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { EFFORT_POINTS, estimate, formatEuro, formatRange, levelFor, levelThreshold, nameWithRoom, pointsFor, roomOf, type LevelInfo } from '../logic';
-import { emptyData, exportJson, importJson, reopenProject, replaceAll, updateProject, useData, useDerived, type CompletionResult } from '../store';
+import { chosenQuote, EFFORT_POINTS, estimate, formatEuro, formatRange, levelFor, levelThreshold, nameWithRoom, pointsFor, roomOf, type LevelInfo } from '../logic';
+import { emptyData, exportJson, importJson, reopenProject, replaceAll, restoreBackup, updateProject, useData, useDerived, type CompletionResult } from '../store';
+import { useSyncConfig } from '../sync';
+import { BudgetSheet } from './Budget';
+import { BeforeAfter, usePhotoPicker } from './Photos';
 import { sampleData } from '../sample';
 import { EFFORT_HINT, formatDate, Icon, parseEuro, ProjectIcon, Sheet, toast } from '../ui';
 import type { Nav } from '../App';
@@ -72,8 +75,14 @@ export function CompletionSheet({ id, result, nav, onClose }: { id: string; resu
   const data = useData();
   const d = useDerived();
   const p = data.projects[id];
-  const [cost, setCost] = useState(p?.actualCost != null ? formatEuro(p.actualCost) : '');
+  // werkelijk bedrag; anders alvast het bedrag van de gekozen offerte
+  const quote = p ? chosenQuote(p) : undefined;
+  const [cost, setCost] = useState(p?.actualCost != null ? formatEuro(p.actualCost) : quote ? formatEuro(quote.amount) : '');
+  const { input: photoInput, pick: pickPhoto } = usePhotoPicker(id);
   if (!p) return null;
+  const photos = p.photos ?? [];
+  const beforePhoto = photos.find((x) => x.phase === 'voor');
+  const afterPhoto = [...photos].reverse().find((x) => x.phase === 'na');
   const est = estimate(p);
   const traject = d.trajecten.find((t) => t.id === d.trajectOf[id]);
   const after = d.level;
@@ -108,6 +117,15 @@ export function CompletionSheet({ id, result, nav, onClose }: { id: string; resu
               </span>
             )}
           </div>
+
+          {beforePhoto && afterPhoto ? (
+            <BeforeAfter before={beforePhoto.src} after={afterPhoto.src} />
+          ) : (
+            <button className="card pad link-btn" style={{ background: 'var(--card-2)', fontSize: 15, textAlign: 'left', display: 'flex', alignItems: 'center', gap: 10 }} onClick={pickPhoto}>
+              <Icon name="camera" size={18} />{beforePhoto ? 'Maak een na-foto, dan zie je het verschil' : 'Foto van het resultaat toevoegen'}
+            </button>
+          )}
+          {photoInput}
 
           {result.unlocked.length > 0 && (
             <div className="section">
@@ -145,6 +163,10 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
   const [confirmWipe, setConfirmWipe] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
   const syncLine = useSyncLine();
+  const shared = useSyncConfig();
+  const [budgetOpen, setBudgetOpen] = useState(false);
+  const year = new Date().getFullYear();
+  const budget = data.budgets?.[year];
   const count = Object.keys(data.projects).length;
 
   const doExport = async () => {
@@ -178,6 +200,7 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
             <button style={{ textAlign: 'right', fontWeight: 600 }} onClick={close}>Gereed</button>
           </div>
           {syncOpen && <SyncSheet onClose={() => setSyncOpen(false)} />}
+          {budgetOpen && <BudgetSheet top onClose={() => setBudgetOpen(false)} />}
           <div className="sheet-body">
             <div className="section">
               <div className="section-head"><span className="section-label">Samen</span></div>
@@ -191,37 +214,56 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
             </div>
 
             <div className="section">
+              <div className="section-head"><span className="section-label">Geld</span></div>
+              <div className="list">
+                <button className="row tappable" onClick={() => setBudgetOpen(true)}>
+                  <span className="row-main"><span style={{ fontSize: 16 }}>Budget {year}</span><span className="row-sub">{budget != null ? formatEuro(budget) : 'Nog niet ingesteld'}</span></span>
+                  <span className="chev"><Icon name="chevronRight" size={16} stroke={2.5} /></span>
+                </button>
+              </div>
+            </div>
+
+            <div className="section">
               <div className="section-head"><span className="section-label">Back-up</span></div>
               <div className="list">
                 <button className="row tappable" onClick={doExport}>
                   <span className="row-main"><span style={{ fontSize: 16, color: 'var(--accent)' }}>Back-up exporteren</span><span className="row-sub">{count} projecten als bestand bewaren</span></span>
                 </button>
                 <button className="row tappable" onClick={() => fileRef.current?.click()}>
-                  <span className="row-main"><span style={{ fontSize: 16, color: 'var(--accent)' }}>Back-up terugzetten</span><span className="row-sub">Vervangt alles wat nu in de app staat</span></span>
+                  <span className="row-main"><span style={{ fontSize: 16, color: 'var(--accent)' }}>Back-up terugzetten</span><span className="row-sub">{shared ? 'Zet ontbrekende projecten terug; niets wordt overschreven' : 'Vervangt alles wat nu in de app staat'}</span></span>
                 </button>
               </div>
               <input ref={fileRef} type="file" accept="application/json,.json" style={{ display: 'none' }}
                 onChange={async (e) => {
                   const f = e.target.files?.[0];
                   if (!f) return;
-                  const ok = importJson(await f.text());
-                  toast(ok ? 'Back-up teruggezet' : 'Dit bestand kan ik niet lezen');
+                  const text = await f.text();
+                  if (shared) {
+                    // samen: alleen aanvullen, zodat nieuwer werk van jullie allebei blijft staan
+                    const n = restoreBackup(text);
+                    toast(n == null ? 'Dit bestand kan ik niet lezen' : n ? `${n} ${n === 1 ? 'project' : 'projecten'} teruggezet` : 'Alles uit deze back-up staat er al');
+                  } else toast(importJson(text) ? 'Back-up teruggezet' : 'Dit bestand kan ik niet lezen');
                   e.target.value = '';
                 }} />
               <span className="row-sub" style={{ padding: '0 4px' }}>Een back-up is een los bestand met al je projecten, handig om te bewaren of naar een nieuwe telefoon over te zetten.</span>
             </div>
 
             <div className="section">
-              <div className="section-head"><span className="section-label">Uitproberen</span></div>
+              <div className="section-head"><span className="section-label">{shared ? 'Opnieuw beginnen' : 'Uitproberen'}</span></div>
               <div className="list">
-                <button className="row tappable" onClick={() => { replaceAll(sampleData()); toast('Voorbeeldhuis geladen'); close(); }}>
-                  <span className="row-main"><span style={{ fontSize: 16, color: 'var(--accent)' }}>Voorbeeldhuis laden</span><span className="row-sub">Vervangt je huidige projecten</span></span>
-                </button>
+                {!shared && (
+                  <button className="row tappable" onClick={() => { replaceAll(sampleData()); toast('Voorbeeldhuis geladen'); close(); }}>
+                    <span className="row-main"><span style={{ fontSize: 16, color: 'var(--accent)' }}>Voorbeeldhuis laden</span><span className="row-sub">Vervangt je huidige projecten</span></span>
+                  </button>
+                )}
                 <button className="row tappable" onClick={() => {
                   if (!confirmWipe) { setConfirmWipe(true); return; }
                   replaceAll(emptyData()); toast('Alles gewist'); close();
                 }}>
-                  <span className="row-main"><span style={{ fontSize: 16, color: 'var(--red)' }}>{confirmWipe ? 'Tik nogmaals om alles te wissen' : 'Alles wissen'}</span></span>
+                  <span className="row-main">
+                    <span style={{ fontSize: 16, color: 'var(--red)' }}>{confirmWipe ? 'Tik nogmaals om alles te wissen' : 'Alles wissen'}</span>
+                    {shared && <span className="row-sub">{confirmWipe ? 'Weet je het zeker? Ook op de andere telefoon is dan alles weg.' : 'Ook op de telefoon waarmee je samen gebruikt'}</span>}
+                  </span>
                 </button>
               </div>
             </div>

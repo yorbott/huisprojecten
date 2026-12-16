@@ -7,7 +7,7 @@ import { roomColor } from '../projectIcon';
 import { cachedPhoto, loadPhoto } from '../sync';
 
 /** Foto uit een variant: lokaal, uit de cache of (bij samen gebruiken) van GitHub. */
-function Photo({ src }: { src: string }) {
+export function Photo({ src }: { src: string }) {
   const [loaded, setLoaded] = useState<string>();
   const url = cachedPhoto(src) ?? loaded;
   useEffect(() => {
@@ -23,7 +23,7 @@ const isEmpty = (v: Variant) => !v.title.trim() && !v.photos.length && !v.pros.l
 const costOf = (v: Variant) => (v.costMin != null || v.costMax != null ? { min: Math.min(v.costMin ?? v.costMax!, v.costMax ?? v.costMin!), max: Math.max(v.costMin ?? 0, v.costMax ?? 0) } : undefined);
 
 /** Verkleint een foto tot max. 1280 px, zodat hij licht genoeg is om lokaal te bewaren. */
-async function shrink(file: File): Promise<string> {
+export async function shrink(file: File): Promise<string> {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();

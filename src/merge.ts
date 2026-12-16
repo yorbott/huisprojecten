@@ -6,21 +6,55 @@ import type { AppData, Idea, Project } from './types';
  * de ander een offerte toevoegt, dan blijven dus allebei bewaard.
  */
 
-const SKIP = new Set(['id', 'fieldTimes', 'updatedAt']);
+const SKIP = new Set(['id', 'fieldTimes', 'updatedAt', 'removed']);
+/** Lijstjes die per stuk worden samengevoegd, zodat twee mensen tegelijk verschillende stappen kunnen afvinken. */
+export const LIST_KEYS = ['steps', 'quotes', 'variants', 'photos'] as const;
+const LISTS = new Set<string>(LIST_KEYS);
 const timeOf = (p: Project, field: string) => p.fieldTimes?.[field] ?? p.updatedAt ?? 0;
+
+type Item = { id: string; at?: number };
+
+function mergeList(a: Project, b: Project, key: string, removed: Record<string, number>): Item[] | undefined {
+  const la = (a as unknown as Record<string, Item[] | undefined>)[key];
+  const lb = (b as unknown as Record<string, Item[] | undefined>)[key];
+  if (!la && !lb) return undefined;
+  const ta = timeOf(a, key);
+  const tb = timeOf(b, key);
+  // zonder eigen tijd is een stuk nooit apart gewijzigd: ouder dan elke gestempelde versie.
+  // Hebben beide kanten geen tijd (oude gegevens), dan telt de tijd van de hele lijst.
+  const pick = new Map<string, { it: Item; t: number }>();
+  const other = new Map((lb ?? []).map((it) => [it.id, it]));
+  for (const it of la ?? []) {
+    const o = other.get(it.id);
+    pick.set(it.id, { it, t: it.at ?? (o && o.at == null ? ta : 0) });
+  }
+  for (const it of lb ?? []) {
+    const cur = pick.get(it.id);
+    const t = it.at ?? (cur && cur.it.at == null ? tb : 0);
+    if (!cur || t > cur.t) pick.set(it.id, { it, t });
+  }
+  // volgorde: die van de kant die het laatst aan de lijst werkte, nieuwe stukken van de ander erachter
+  const [first, second] = tb > ta ? [lb ?? [], la ?? []] : [la ?? [], lb ?? []];
+  const order = [...first.map((x) => x.id), ...second.map((x) => x.id).filter((id) => !first.some((x) => x.id === id))];
+  return order.filter((id) => !(removed[id] != null && removed[id] >= pick.get(id)!.t)).map((id) => pick.get(id)!.it);
+}
 
 export function mergeProject(a: Project, b: Project): Project {
   const keys = new Set([...Object.keys(a), ...Object.keys(b), ...Object.keys(a.fieldTimes ?? {}), ...Object.keys(b.fieldTimes ?? {})]);
   const out: Record<string, unknown> = { id: a.id };
   const times: Record<string, number> = {};
+  const removed: Record<string, number> = { ...(a.removed ?? {}) };
+  for (const [k, t] of Object.entries(b.removed ?? {})) removed[k] = Math.max(t, removed[k] ?? 0);
   for (const k of keys) {
     if (SKIP.has(k)) continue;
     const ta = timeOf(a, k);
     const tb = timeOf(b, k);
+    times[k] = Math.max(ta, tb);
+    if (LISTS.has(k)) { const list = mergeList(a, b, k, removed); if (list) out[k] = list; continue; }
     const value = tb > ta ? (b as unknown as Record<string, unknown>)[k] : (a as unknown as Record<string, unknown>)[k];
     if (value !== undefined) out[k] = value;
-    times[k] = Math.max(ta, tb);
   }
+  if (Object.keys(removed).length) out.removed = removed;
   out.fieldTimes = times;
   out.updatedAt = Math.max(a.updatedAt ?? 0, b.updatedAt ?? 0);
   return out as unknown as Project;
@@ -49,6 +83,7 @@ export function mergeData(local: AppData, remote: AppData | undefined): AppData 
 
   const remoteGoalNewer = (remote.goalAt ?? 0) > (local.goalAt ?? 0);
   const goalId = remoteGoalNewer ? remote.goalId : local.goalId;
+  const remoteBudgetNewer = (remote.budgetsAt ?? 0) > (local.budgetsAt ?? 0);
 
   return {
     version: 1,
@@ -58,6 +93,8 @@ export function mergeData(local: AppData, remote: AppData | undefined): AppData 
     rooms: [...new Set([...(local.rooms ?? []), ...(remote.rooms ?? [])])],
     ideas,
     tombstones,
+    budgets: remoteBudgetNewer ? remote.budgets : local.budgets,
+    budgetsAt: Math.max(local.budgetsAt ?? 0, remote.budgetsAt ?? 0) || undefined,
     lastUnlock: local.lastUnlock,
   };
 }

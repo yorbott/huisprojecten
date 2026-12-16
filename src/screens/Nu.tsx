@@ -1,6 +1,8 @@
 import { useState } from 'react';
-import { bestScore, estimate, formatRange, nameWithRoom, roomOf, type Derived } from '../logic';
-import { dismissUnlock, replaceAll, useData, useDerived } from '../store';
+import { bestScore, estimate, formatRange, isForMe, nameWithRoom, roomOf, whoLabel, type Derived } from '../logic';
+import { dismissUnlock, getActor, replaceAll, useData, useDerived } from '../store';
+import { useSyncConfig } from '../sync';
+import { BudgetCard, BudgetSheet } from './Budget';
 import { sampleData } from '../sample';
 import type { Project } from '../types';
 import { Icon, ProjectIcon, ScreenShell } from '../ui';
@@ -10,7 +12,7 @@ import type { Nav } from '../App';
 export function ProjectCard({ p, d, nav, nextOnRoute }: { p: Project; d: Derived; nav: Nav; nextOnRoute?: boolean }) {
   const est = estimate(p);
   const unlocks = d.unlocks[p.id].length;
-  const sub = [p.room, formatRange(est)].filter(Boolean).join(' · ');
+  const sub = [p.room, whoLabel(p.who, getActor()), formatRange(est)].filter(Boolean).join(' · ');
   return (
     <button className="card project-card tappable" onClick={() => nav.openProject(p.id)}>
       <div className="title-row">
@@ -47,11 +49,21 @@ export function LevelCard({ d, onOpen }: { d: Derived; onOpen: () => void }) {
   );
 }
 
+const MINE_KEY = 'huisprojecten-voor-mij';
+
 export function NuScreen({ nav }: { nav: Nav }) {
   const data = useData();
   const d = useDerived();
   const [showAll, setShowAll] = useState(false);
-  const all = Object.values(data.projects);
+  const [budgetOpen, setBudgetOpen] = useState(false);
+  const shared = useSyncConfig();
+  const me = shared?.name ?? '';
+  const [mine, setMineState] = useState(() => { try { return localStorage.getItem(MINE_KEY) === '1'; } catch { return false; } });
+  const setMine = (v: boolean) => { setMineState(v); try { localStorage.setItem(MINE_KEY, v ? '1' : '0'); } catch { /* niet beschikbaar */ } };
+  // 'Voor mij' heeft pas zin als er iets is toegewezen aan iemand anders
+  const canFilter = !!me && Object.values(data.projects).some((p) => p.who && p.who !== 'Samen' && p.who !== me);
+  const filterMine = canFilter && mine;
+  const all = Object.values(data.projects).filter((p) => !filterMine || isForMe(p, me));
   const busy = all.filter((p) => d.state[p.id] === 'bezig');
   const available = all
     .filter((p) => d.state[p.id] === 'beschikbaar')
@@ -67,17 +79,25 @@ export function NuScreen({ nav }: { nav: Nav }) {
       left={<button className="icon-btn plain" aria-label="Instellingen" onClick={nav.openSettings}><Icon name="gear" size={19} /></button>}
       right={<button className="icon-btn filled" aria-label="Nieuw project" onClick={() => nav.openNew()}><Icon name="plus" size={18} stroke={2.5} /></button>}
     >
-      {all.length === 0 ? (
+      {budgetOpen && <BudgetSheet nav={nav} onClose={() => setBudgetOpen(false)} />}
+      {Object.keys(data.projects).length === 0 ? (
         <div className="empty">
           <div className="level-badge"><small>HUIS</small><b>1</b></div>
           <h2>Welkom thuis</h2>
           <p>Zet hier alles neer wat je aan je huis wilt doen. Geef aan wat eerst moet, en de app zoekt zelf uit wat je nu kunt oppakken.</p>
           <button className="btn primary" style={{ marginTop: 8 }} onClick={() => nav.openNew()}>Eerste project toevoegen</button>
-          <button className="btn secondary" onClick={() => replaceAll(sampleData())}>Bekijk een voorbeeldhuis</button>
+          {!shared && <button className="btn secondary" onClick={() => replaceAll(sampleData())}>Bekijk een voorbeeldhuis</button>}
         </div>
       ) : (
         <div className="stack" style={{ marginTop: 14, gap: 22 }}>
           <LevelCard d={d} onOpen={nav.openLevel} />
+          <BudgetCard onOpen={() => setBudgetOpen(true)} />
+          {canFilter && (
+            <div className="segmented" style={{ margin: '-6px 0' }}>
+              <button className={!mine ? 'on' : ''} onClick={() => setMine(false)}>Iedereen</button>
+              <button className={mine ? 'on' : ''} onClick={() => setMine(true)}>Voor mij</button>
+            </div>
+          )}
 
           {unlock && unlockTitles.length > 0 && (
             <div className="banner">
@@ -103,7 +123,7 @@ export function NuScreen({ nav }: { nav: Nav }) {
                         <span className="row-main">
                           <span className="title">{p.title}</span>
                           <span className="row-sub" style={{ fontSize: 13 }}>
-                            {[roomOf(p), p.steps.length ? `${done} van ${p.steps.length} stappen gedaan` : ''].filter(Boolean).join(' · ') || p.room}
+                            {[roomOf(p), whoLabel(p.who, me), p.steps.length ? `${done} van ${p.steps.length} stappen gedaan` : ''].filter(Boolean).join(' · ') || p.room}
                           </span>
                         </span>
                         <span className="chev"><Icon name="chevronRight" size={16} stroke={2.5} /></span>

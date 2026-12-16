@@ -110,10 +110,58 @@ export function estimate(p: Project): Range | undefined {
   return rangeOf(p.costMin, p.costMax);
 }
 
-/** Wat een project (nog) kost: werkelijk als klaar, anders laagste offerte of schatting. */
+/** De offerte waarvoor jullie kozen. */
+export function chosenQuote(p: Pick<Project, 'quotes' | 'chosenQuoteId'>) {
+  return p.chosenQuoteId ? p.quotes.find((q) => q.id === p.chosenQuoteId) : undefined;
+}
+
+/** Wat een project kost: werkelijk betaald als klaar, anders de gekozen offerte, anders de schatting. */
 export function expectedCost(p: Project): Range | undefined {
   if (p.status === 'klaar' && p.actualCost != null) return { min: p.actualCost, max: p.actualCost };
+  const q = chosenQuote(p);
+  if (q) return { min: q.amount, max: q.amount };
   return estimate(p);
+}
+
+/** Wat je hebt betaald: werkelijk bedrag, anders de gekozen offerte. */
+export function paidFor(p: Project): number | undefined {
+  return p.actualCost ?? chosenQuote(p)?.amount;
+}
+
+export interface BudgetInfo {
+  year: number;
+  budget?: number;
+  /** afgerond dit jaar */
+  spent: number;
+  spentIds: string[];
+  /** afgerond dit jaar, maar zonder bedrag */
+  unknownIds: string[];
+  /** projecten die nu bezig zijn */
+  planned?: Range;
+  plannedIds: string[];
+  /** wat er nog over is (budget − betaald − bezig, met de duurste inschatting) */
+  left?: number;
+  /** projecten die je nu kunt doen en die nog in het budget passen */
+  fits: string[];
+}
+
+export function budgetInfo(data: AppData, d: Derived, year = new Date().getFullYear()): BudgetInfo {
+  const projects = Object.values(data.projects);
+  const thisYear = (t?: number) => !!t && new Date(t).getFullYear() === year;
+  const done = projects.filter((p) => p.status === 'klaar' && thisYear(p.completedAt));
+  const spentIds = done.filter((p) => paidFor(p) != null).map((p) => p.id);
+  const unknownIds = done.filter((p) => paidFor(p) == null).map((p) => p.id);
+  const spent = spentIds.reduce((s, id) => s + paidFor(data.projects[id])!, 0);
+  const busy = projects.filter((p) => d.state[p.id] === 'bezig');
+  const planned = sumRanges(busy.map(expectedCost));
+  const budget = data.budgets?.[year];
+  const left = budget != null ? budget - spent - (planned?.max ?? 0) : undefined;
+  const fits = left == null ? [] : projects
+    .filter((p) => d.state[p.id] === 'beschikbaar')
+    .filter((p) => { const c = expectedCost(p); return c != null && c.max <= left; })
+    .sort((a, b) => bestScore(b, d, data.projects) - bestScore(a, d, data.projects))
+    .map((p) => p.id);
+  return { year, budget, spent, spentIds, unknownIds, planned, plannedIds: busy.map((p) => p.id), left, fits };
 }
 
 export function sumRanges(rs: (Range | undefined)[]): Range | undefined {
@@ -318,7 +366,7 @@ export function derive(data: AppData, exp = getExperimental()): Derived {
     const choices = new Map<string, Range[]>();
     for (const i of open) {
       const r = rootOf[i];
-      const e = estimate(projects[i]);
+      const e = expectedCost(projects[i]);
       if (members[r] && !chosen[r]) { if (e) choices.set(r, [...(choices.get(r) ?? []), e]); }
       else singles.push(e);
     }
@@ -396,7 +444,7 @@ export function derive(data: AppData, exp = getExperimental()): Derived {
     (a === goal ? 1 : 0) - (b === goal ? 1 : 0) ||
     Number(projects[b].status === 'klaar') - Number(projects[a].status === 'klaar') ||
     depth[a] - depth[b] || projects[a].title.localeCompare(projects[b].title, 'nl'));
-  const routeCost = sumRanges([...route].map((i) => estimate(projects[i])));
+  const routeCost = sumRanges([...route].map((i) => expectedCost(projects[i])));
 
   const points = ids.filter((i) => projects[i].status === 'klaar').reduce((s, i) => s + pointsFor(projects[i]), 0);
 
@@ -443,4 +491,25 @@ export function roomOf(p: Pick<Project, 'title' | 'room'>): string {
 /** Naam met ruimte, voor in een zin: "Wrappen (keuken)". */
 export function nameWithRoom(p: Pick<Project, 'title' | 'room'>): string {
   return roomInTitle(p) ? p.title : `${p.title} (${p.room.toLowerCase()})`;
+}
+
+/* ---------- Wie doet wat ---------- */
+
+/** Namen die in het huis voorkomen: jijzelf en wie er iets aanpaste of oppakte. */
+export function peopleOf(data: AppData, me: string): string[] {
+  const names = new Set<string>();
+  if (me) names.add(me);
+  for (const p of Object.values(data.projects)) for (const n of [p.who, p.updatedBy, p.completedBy]) if (n && n !== 'Samen') names.add(n);
+  return [...names];
+}
+
+/** 'Jij', de naam van de ander, of 'Samen'. */
+export function whoLabel(who: string | undefined, me: string): string {
+  if (!who) return '';
+  return who === me ? 'Jij' : who;
+}
+
+/** Hoort dit project bij 'Voor mij'? Van jou, samen, of nog van niemand. */
+export function isForMe(p: Pick<Project, 'who'>, me: string): boolean {
+  return !p.who || p.who === 'Samen' || p.who === me;
 }

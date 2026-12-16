@@ -1,13 +1,13 @@
 import { useSyncExternalStore } from 'react';
 import { canonical, mergeData, toShared } from './merge';
-import { applyRemote, getData, getPhoto, onLocalChange, putPhoto, replacePhotoRefs, setActor } from './store';
+import { applyRemote, getData, getPhoto, onLocalChange, photosOf, putPhoto, replacePhotoRefs, setActor, setClockOffset } from './store';
 import type { AppData } from './types';
 import { toast } from './ui';
 
 /**
  * Samen gebruiken via een privé-repository op GitHub (bijv. huisprojecten-data).
  * - data.json bevat alle projecten (zonder foto's)
- * - photos/<hash>.jpg bevat de foto's van varianten
+ * - photos/<hash>.jpg bevat de foto's (varianten, offertes en het project zelf)
  * De app haalt wijzigingen op, voegt ze per veld samen en zet het resultaat terug.
  */
 
@@ -101,6 +101,7 @@ async function fetchRemote(cfg: SyncConfig): Promise<Remote | undefined> {
 
 /** Schrijft data.json. Geeft false bij een botsing (iemand anders was net eerder). */
 async function putRemote(cfg: SyncConfig, text: string, sha: string | undefined): Promise<boolean> {
+  const sent = Date.now();
   const res = await gh(cfg, `/contents/${FILE}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -108,7 +109,10 @@ async function putRemote(cfg: SyncConfig, text: string, sha: string | undefined)
   });
   if (res.status === 409 || res.status === 422) { cache = undefined; return false; }
   if (!res.ok) throw new SyncError(explain(res.status));
-  const body = (await res.json()) as { content: { sha: string } };
+  const body = (await res.json()) as { content: { sha: string }; commit?: { committer?: { date?: string } } };
+  // klokverschil met GitHub bijhouden (GitHub geeft de tijd op de seconde; ruim genoeg)
+  const server = Date.parse(body.commit?.committer?.date ?? '');
+  if (Number.isFinite(server)) setClockOffset(server + 500 - (sent + Date.now()) / 2);
   cache = { data: JSON.parse(text) as AppData, sha: body.content.sha, canon: text };
   return true;
 }
@@ -123,7 +127,7 @@ async function sha1(text: string) {
 /** Nieuwe foto's (nog als data-URL) uploaden en in de gegevens vervangen door hun pad. */
 async function uploadPhotos(cfg: SyncConfig) {
   const pending = new Set<string>();
-  for (const p of Object.values(getData().projects)) for (const v of p.variants) for (const ph of v.photos) if (ph.startsWith('data:')) pending.add(ph);
+  for (const p of Object.values(getData().projects)) for (const ph of photosOf(p)) if (ph.startsWith('data:')) pending.add(ph);
   if (!pending.size) return;
   const map = new Map<string, string>();
   for (const dataUrl of pending) {

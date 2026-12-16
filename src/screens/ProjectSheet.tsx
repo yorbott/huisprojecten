@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { derive, formatRange, nameWithRoom } from '../logic';
+import { derive, formatRange, nameWithRoom, peopleOf } from '../logic';
+import { useSyncConfig } from '../sync';
 import { altMembers, altRoot, canBeAlternative, canDependOn, createProject, DEFAULT_ROOMS, getData, setAlternative, updateProject, useData } from '../store';
 import { useExperimental } from '../flags';
 import type { Dep, Doer, Effort, Project } from '../types';
@@ -29,6 +30,8 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
   const [costMin, setCostMin] = useState(existing?.costMin?.toString() ?? '');
   const [costMax, setCostMax] = useState(existing?.costMax?.toString() ?? '');
   const [doer, setDoer] = useState<Doer | undefined>(existing?.doer);
+  const [who, setWho] = useState<string | undefined>(existing?.who);
+  const me = useSyncConfig()?.name ?? '';
   const [picking, setPicking] = useState(false);
   const [query, setQuery] = useState('');
   const [addingRoom, setAddingRoom] = useState(false);
@@ -88,6 +91,7 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
       costMin: parseEuro(costMin),
       costMax: parseEuro(costMax),
       doer,
+      who,
     };
     if (editId) {
       updateProject(editId, fields);
@@ -276,8 +280,18 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
                     <input className="num-input" inputMode="numeric" placeholder="€ tot" aria-label="Kosten tot" value={costMax} onChange={(e) => setCostMax(e.target.value)} />
                   </div>
                 </div>
+                {me && (
+                  <div className="form-row">
+                    <span className="label">Pakt op</span>
+                    <div className="mini-seg">
+                      {[...peopleOf(data, me), 'Samen'].map((n) => (
+                        <button key={n} className={who === n ? 'on' : ''} onClick={() => setWho(who === n ? undefined : n)}>{n === me ? 'Ik' : n}</button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div className="form-row">
-                  <span className="label">Wie</span>
+                  <span className="label">Uitvoering</span>
                   <div className="mini-seg">
                     <button className={doer === 'zelf' ? 'on' : ''} onClick={() => setDoer(doer === 'zelf' ? undefined : 'zelf')}>Zelf</button>
                     <button className={doer === 'vakman' ? 'on' : ''} onClick={() => setDoer(doer === 'vakman' ? undefined : 'vakman')}>Vakman</button>
