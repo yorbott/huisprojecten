@@ -445,6 +445,10 @@ const SCROLL_TIMELINE = typeof CSS !== 'undefined' && CSS.supports?.('animation-
  * Hoofdscherm met grote titel zoals in iOS. De titel staat in de scrollende pagina,
  * dus hij beweegt exact mee met je vinger. Krimpen en naar het midden schuiven is
  * direct gekoppeld aan de scrollpositie (CSS scroll-animatie), zonder vertraging.
+ *
+ * De balk erachter gaat bewust niet via een scroll-animatie. Op de iPhone verscheen hij na het uitklappen van
+ * een groot traject veel te laat. Vermoedelijk rekent Safari de grenzen om naar een deel van de paginahoogte en
+ * werkt het dat niet bij als de pagina langer wordt. Zo hangt de balk alleen af van hoe ver je gescrold bent.
  */
 export function ScreenShell({ title, subtitle, left, right, children }: { title: string; subtitle?: string; left?: ReactNode; right?: ReactNode; children: ReactNode }) {
   const shellRef = useRef<HTMLDivElement>(null);
@@ -466,11 +470,23 @@ export function ScreenShell({ title, subtitle, left, right, children }: { title:
       const y = el.scrollTop;
       // omlaag trekken: titel wordt net iets groter, zoals in iOS
       t.style.scale = y < 0 ? String(1 + Math.min(0.08, -y / 700)) : '';
-      if (SCROLL_TIMELINE) return;
-      const p = bezier(Math.min(1, Math.max(0, y / TITLE_TRAVEL)));
-      t.style.transform = `translateX(${tx * p}px) scale(${1 - 0.5 * p})`;
       if (bgRef.current) bgRef.current.style.opacity = String(Math.min(1, Math.max(0, (y - 30) / 16)));
       if (subRef.current) subRef.current.style.opacity = String(1 - Math.min(1, Math.max(0, y / 30)));
+      if (!SCROLL_TIMELINE) t.style.transform = titleAt(y);
+    };
+    const titleAt = (y: number) => {
+      const p = bezier(Math.min(1, Math.max(0, y / TITLE_TRAVEL)));
+      return `translateX(${tx * p}px) scale(${1 - 0.5 * p})`;
+    };
+    // De titel-animatie opnieuw koppelen, zodat hij met de nieuwe paginahoogte rekent. De losse transform
+    // geldt alleen tot de animatie weer loopt, zodat de titel intussen niet verspringt.
+    const relink = () => {
+      const h1 = t.parentElement;
+      if (!SCROLL_TIMELINE || !h1) return;
+      h1.style.transform = titleAt(el.scrollTop);
+      h1.style.animationName = 'none';
+      void h1.offsetWidth;
+      h1.style.animationName = '';
     };
     measure();
     onScroll();
@@ -500,6 +516,7 @@ export function ScreenShell({ title, subtitle, left, right, children }: { title:
     const ro = new ResizeObserver(() => {
       pad();
       const h = el.scrollHeight;
+      if (h !== lastH) relink();
       if (h < lastH) {
         const y = el.scrollTop;
         el.scrollTop = y + 1;

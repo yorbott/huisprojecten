@@ -369,12 +369,9 @@ html:not(.kb) .app:has(> .tabbar):not(:has(.sheet:not(.leaving))) .toast { botto
 }
 @supports (animation-timeline: scroll()) {
   .shell-title { animation: title-shrink both var(--title-curve); animation-timeline: scroll(nearest block); animation-range: 0px 45.5px; }
-  .shell-bar-bg { animation: bar-in both linear; animation-timeline: scroll(nearest block); animation-range: 30px 46px; }
-  .shell-sub { animation: sub-out both linear; animation-timeline: scroll(nearest block); animation-range: 0px 30px; }
+  /* de balk en de ondertitel volgen de scrollpositie vanuit ScreenShell in ui.tsx; daar staat ook waarom */
 }
 @keyframes title-shrink { from { transform: translateX(0) scale(1); } to { transform: translateX(var(--title-tx, 0px)) scale(0.5); } }
-@keyframes bar-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes sub-out { from { opacity: 1; } to { opacity: 0; } }
 
 /* ---------- Matrix: naam bij aantikken ---------- */
 .mdot.picked { transform: translate(-11px, -11px) scale(1.25); box-shadow: 0 0 0 3px var(--card), 0 0 0 5px var(--accent); z-index: 2; }
