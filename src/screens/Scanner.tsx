@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { decodeQR, toGray } from '../qrscan';
+import { useLayer } from '../back';
 import { Icon, toast } from '../ui';
 
 /** Beeld verkleinen (snel genoeg om een paar keer per seconde te lezen) en de QR-code zoeken. */
@@ -25,6 +26,7 @@ export function QrScanner({ accept, onClose }: { accept: (text: string) => boole
   const fileRef = useRef<HTMLInputElement>(null);
   const [problem, setProblem] = useState<string>();
   const doneRef = useRef(false);
+  useLayer(true, onClose);
 
   useEffect(() => {
     let stream: MediaStream | undefined;

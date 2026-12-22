@@ -1,7 +1,10 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
-import { loadData, reviveDue } from './store';
-import { startSync } from './sync';
+import { externalizePhotos, tidyPhotos } from './photos';
+import { loadData, reviveDue, saveNow } from './store';
+import { getSyncConfig, startSync } from './sync';
+import { flushDrafts } from './ui';
+import { startUpdates } from './updates';
 import './styles.css';
 import './samen.css';
 
@@ -42,16 +45,26 @@ const noAutofill = (root: ParentNode) => root.querySelectorAll<HTMLInputElement 
 });
 new MutationObserver(() => noAutofill(document)).observe(document.body, { childList: true, subtree: true });
 
-loadData().then(() => {
+// Gaat de app naar de achtergrond of dicht? Dan nu bewaren wat je net typte, want op een telefoon komt er
+// daarna vaak geen kans meer. Het veld houdt gewoon de cursor.
+const leave = () => {
+  document.activeElement?.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+  flushDrafts();
+  saveNow();
+};
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') leave(); });
+window.addEventListener('pagehide', leave);
+
+loadData().then((ok) => {
+  if (!ok) return;
   // onderhoud dat aan de beurt is weer klaarzetten: bij openen, bij terugkomen in de app en elk uur
-  reviveDue();
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reviveDue(); });
-  window.setInterval(reviveDue, 3600_000);
+  // (gebruik je de app samen, dan gebeurt dat na het bijwerken, zie sync.ts)
+  const revive = () => { if (!getSyncConfig() && document.visibilityState === 'visible') reviveDue(); };
+  revive();
+  document.addEventListener('visibilitychange', revive);
+  window.setInterval(revive, 3600_000);
   startSync();
+  void externalizePhotos().then(tidyPhotos);
 });
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
-  });
-}
+startUpdates();

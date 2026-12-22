@@ -178,3 +178,29 @@
 .idea-text { flex: 1; min-width: 0; padding: 0; background: none; border: 0; text-align: left; font-size: inherit; color: inherit; }
 button.idea-make { padding: 10px 0 10px 8px; background: none; border: 0; cursor: pointer; }
 .more-btn { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; text-align: left; font-size: inherit; }
+
+/* ---------- Projectpagina: balk die blijft staan ---------- */
+.screen.pushed { padding-top: 0; }
+.navbar.stay { position: sticky; top: 0; z-index: 6; min-height: calc(var(--safe-top) + 44px); margin: 0 -20px; padding: var(--safe-top) 20px 0; transition: background 0.2s; }
+.navbar.stay.small { background: linear-gradient(to bottom, var(--bg) 0%, var(--bg) 25%, var(--bar) 100%); -webkit-backdrop-filter: saturate(180%) blur(24px); backdrop-filter: saturate(180%) blur(24px); box-shadow: 0 0.5px 0 var(--bar-line); }
+.nav-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; font-size: 17px; font-weight: 600; opacity: 0; transform: translateY(6px); transition: opacity 0.2s, transform 0.2s; }
+.small > .nav-title { opacity: 1; transform: none; }
+.icon-btn.alert { position: relative; }
+.icon-btn.alert::before { content: ''; position: absolute; top: 0; right: 0; width: 10px; height: 10px; border-radius: 5px; background: var(--red); box-shadow: 0 0 0 2px var(--bg); }
+
+/* ---------- Ruimer tikken: het raakvlak is groter dan wat je ziet ---------- */
+.link-btn, .room-btn, .del-btn, .icon-btn, .nav-btn, .check, .quote-row, .step-title, .search-clear, .idea-text, .toast-action, .mini-seg button, .segmented button, .impact-dots button { position: relative; }
+.link-btn::after, .room-btn::after, .del-btn::after, .icon-btn::after, .nav-btn::after, .check::after, .quote-row::after, .step-title::after, .search-clear::after, .idea-text::after, .toast-action::after, .mini-seg button::after, .segmented button::after, .impact-dots button::after { content: ''; position: absolute; inset: -10px -4px; }
+.link-btn::after, .room-btn::after { inset: -12px -8px; }
+.del-btn::after { inset: -9px; }
+.search-clear::after { inset: -13px; }
+.icon-btn::after, .nav-btn::after { inset: -5px; }
+.check::after { inset: -10px; }
+.quote-row::after { inset: -12px 0; }
+.step-title::after { inset: -10px 0; }
+.segmented button::after { inset: -7px 0; }
+.mini-seg button::after { inset: -7px -2px; }
+.impact-dots button::after { inset: -7px -2px; }
+.sheet-header button { position: relative; }
+.sheet-header button::after { content: ''; position: absolute; inset: -8px 0; }
+.card.link-btn::after { content: none; }

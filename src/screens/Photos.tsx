@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react';
 import { addProjectPhotos, getData, removeProjectPhoto, updateProjectPhoto } from '../store';
 import type { Project, ProjectPhoto } from '../types';
+import { useLayer } from '../back';
 import { Icon, toast } from '../ui';
-import { Photo, shrink } from './Variants';
+import { addPhoto, Photo } from './Variants';
 
 const PHASES: ProjectPhoto['phase'][] = ['voor', 'tijdens', 'na'];
 const PHASE_LABEL: Record<ProjectPhoto['phase'], string> = { voor: 'Voor', tijdens: 'Tijdens', na: 'Na' };
@@ -16,7 +17,7 @@ export function usePhotoPicker(projectId: string) {
       e.target.value = '';
       const added: string[] = [];
       for (const f of files) {
-        try { added.push(await shrink(f)); } catch { toast('Deze foto kon niet worden geladen'); }
+        try { added.push(await addPhoto(f)); } catch { toast('Deze foto kon niet worden geladen'); }
       }
       if (getData().projects[projectId]) addProjectPhotos(projectId, added);
     }} />
@@ -47,6 +48,7 @@ export function PhotosSection({ p }: { p: Project }) {
   const before = photos.find((x) => x.phase === 'voor');
   const after = [...photos].reverse().find((x) => x.phase === 'na');
   const shown = photos.find((x) => x.id === viewing);
+  useLayer(!!shown, () => setViewing(undefined));
 
   return (
     <div className="section">
@@ -77,7 +79,7 @@ export function PhotosSection({ p }: { p: Project }) {
             </div>
           </div>
           <div className="photo-viewer-bar" onClick={(e) => e.stopPropagation()}>
-            <button onClick={() => { removeProjectPhoto(p.id, shown.id); setViewing(undefined); }}>Verwijder</button>
+            <button onClick={() => { toast('Foto verwijderd', { label: 'Herstel', onClick: removeProjectPhoto(p.id, shown.id) }); setViewing(undefined); }}>Verwijder</button>
             <button style={{ fontWeight: 600 }} onClick={() => setViewing(undefined)}>Sluit</button>
           </div>
         </div>

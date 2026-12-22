@@ -384,7 +384,6 @@ export function decodeQR(g: Gray): string | undefined {
   const three = pickThree(findFinders(bin, w, h));
   if (!three) return undefined;
   const { tl, tr, bl } = three;
-  const ms = (tl.size + tr.size + bl.size) / 3;
   // per richting met de modulegrootte van die twee markeringen (bij schuin houden verschillen ze)
   const est = Math.round((dist(tl, tr) / ((tl.size + tr.size) / 2) + dist(tl, bl) / ((tl.size + bl.size) / 2)) / 2) + 7;
   // een QR-code is altijd 4·versie + 17 modules breed

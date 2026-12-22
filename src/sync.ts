@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { canonical, mergeData, toShared } from './merge';
-import { applyRemote, deletePhoto, getData, getPhoto, onLocalChange, photosOf, putPhoto, replacePhotoRefs, setActor, setClockOffset } from './store';
+import { allPhotos, base64Of, cachedPhoto, externalizePhotos, forget, isInline, pathFor, remember } from './photos';
+import { applyRemote, deletePhoto, getData, getPhoto, onLocalChange, putPhoto, replacePhotoRefs, reviveDue, setActor, setClockOffset } from './store';
 import type { AppData } from './types';
 import { toast } from './ui';
 
@@ -21,6 +22,8 @@ export interface SyncStatus {
   state: 'uit' | 'bezig' | 'ok' | 'fout';
   last?: number;
   error?: string;
+  /** iets waar jij wat aan moet doen, zoals een verlopen token (dus niet: even geen internet) */
+  attention?: boolean;
 }
 
 const CONFIG_KEY = 'huisprojecten-sync';
@@ -42,25 +45,35 @@ export const getSyncConfig = () => config;
 
 /* ---------- GitHub ---------- */
 
-export class SyncError extends Error {}
+const NO_WRITE = 'Je token mag niet in deze repository schrijven. Geef het de rechten Contents: Read and write.';
 
-function explain(statusCode: number): string {
+export class SyncError extends Error {
+  constructor(message: string, readonly attention = true) { super(message); }
+}
+
+function explain(res: Response): string {
+  const statusCode = res.status;
+  if (statusCode === 429 || (statusCode === 403 && res.headers.get('x-ratelimit-remaining') === '0')) return 'GitHub is even te druk. De app probeert het straks opnieuw.';
   if (statusCode === 401) return 'Je token klopt niet of is verlopen.';
-  if (statusCode === 403) return 'Je token mag niet in deze repository schrijven. Geef het de rechten Contents: Read and write.';
+  if (statusCode === 403) return NO_WRITE;
   if (statusCode === 404) return 'Repository niet gevonden. Klopt de naam, en heeft je token er toegang toe?';
   return `GitHub gaf een foutmelding (${statusCode}). Probeer het later nog eens.`;
 }
 
-async function gh(cfg: Pick<SyncConfig, 'repo' | 'token'>, path: string, init: RequestInit = {}) {
+const RAW = 'application/vnd.github.raw+json';
+
+async function gh(cfg: Pick<SyncConfig, 'repo' | 'token'>, path: string, init: RequestInit = {}, timeout = 25_000) {
   let res: Response;
   try {
     res = await fetch(`${API}/repos/${cfg.repo}${path}`, {
       ...init,
       cache: 'no-store',
+      // zonder grens zou één vastgelopen verzoek het bijwerken voorgoed blokkeren
+      signal: AbortSignal.timeout(timeout),
       headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${cfg.token}`, 'X-GitHub-Api-Version': '2022-11-28', ...(init.headers ?? {}) },
     });
   } catch {
-    throw new SyncError('Geen verbinding. De app probeert het straks opnieuw.');
+    throw new SyncError('Geen verbinding. De app probeert het straks opnieuw.', false);
   }
   return res;
 }
@@ -78,9 +91,9 @@ const fromBase64 = (b64: string) => new TextDecoder().decode(Uint8Array.from(ato
 /** Controleert of de repository bestaat en of het token mag schrijven. */
 export async function testConnection(cfg: Pick<SyncConfig, 'repo' | 'token'>) {
   const res = await gh(cfg, '');
-  if (!res.ok) throw new SyncError(explain(res.status));
+  if (!res.ok) throw new SyncError(explain(res));
   const repo = (await res.json()) as { permissions?: { push?: boolean } };
-  if (repo.permissions && repo.permissions.push === false) throw new SyncError(explain(403));
+  if (repo.permissions && repo.permissions.push === false) throw new SyncError(NO_WRITE);
 }
 
 interface Remote { data: AppData; sha: string; canon: string; etag?: string }
@@ -92,9 +105,16 @@ async function fetchRemote(cfg: SyncConfig): Promise<Remote | undefined> {
   const res = await gh(cfg, `/contents/${FILE}`, { headers });
   if (res.status === 304 && cache) return cache;
   if (res.status === 404) { cache = undefined; return undefined; }
-  if (!res.ok) throw new SyncError(explain(res.status));
-  const body = (await res.json()) as { content: string; sha: string };
-  const data = JSON.parse(fromBase64(body.content)) as AppData;
+  if (!res.ok) throw new SyncError(explain(res));
+  const body = (await res.json()) as { content: string; sha: string; size?: number };
+  let text = fromBase64(body.content);
+  if (!text && body.size) {
+    // boven 1 MB stuurt GitHub de inhoud alleen los mee
+    const raw = await gh(cfg, `/contents/${FILE}`, { headers: { Accept: RAW } });
+    if (!raw.ok) throw new SyncError(explain(raw));
+    text = await raw.text();
+  }
+  const data = JSON.parse(text) as AppData;
   cache = { data, sha: body.sha, canon: canonical(data), etag: res.headers.get('ETag') ?? undefined };
   return cache;
 }
@@ -108,7 +128,7 @@ async function putRemote(cfg: SyncConfig, text: string, sha: string | undefined)
     body: JSON.stringify({ message: `Bijgewerkt door ${cfg.name || 'Huisprojecten'}`, content: toBase64(text), ...(sha ? { sha } : {}) }),
   });
   if (res.status === 409 || res.status === 422) { cache = undefined; return false; }
-  if (!res.ok) throw new SyncError(explain(res.status));
+  if (!res.ok) throw new SyncError(explain(res));
   const body = (await res.json()) as { content: { sha: string }; commit?: { committer?: { date?: string } } };
   // klokverschil met GitHub bijhouden (GitHub geeft de tijd op de seconde; ruim genoeg)
   const server = Date.parse(body.commit?.committer?.date ?? '');
@@ -136,7 +156,7 @@ async function cleanupPhotos(cfg: SyncConfig) {
   if (res.status === 404) { state.last = Date.now(); localStorage.setItem(CLEAN_KEY, JSON.stringify(state)); return; }
   if (!res.ok) return;
   const list = (await res.json()) as { path: string; sha: string; type: string }[];
-  const used = new Set(Object.values(getData().projects).flatMap(photosOf));
+  const used = new Set(allPhotos(getData()));
   const seen: Record<string, number> = {};
   for (const f of list) {
     if (f.type !== 'file' || used.has(f.path)) continue;
@@ -147,64 +167,70 @@ async function cleanupPhotos(cfg: SyncConfig) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: 'Ongebruikte foto opgeruimd', sha: f.sha }),
     });
-    if (del.ok || del.status === 404) { photoMemory.delete(f.path); await deletePhoto(f.path); }
+    if (del.ok || del.status === 404) { forget(f.path); uploaded.delete(f.path); await deletePhoto(f.path); }
     else seen[f.path] = since;
   }
   localStorage.setItem(CLEAN_KEY, JSON.stringify({ last: Date.now(), seen }));
 }
 
-async function sha1(text: string) {
-  const buf = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(text));
-  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+/** Foto's waarvan we zeker weten dat ze op GitHub staan, en foto's die op deze telefoon niet (meer) te vinden zijn. */
+const uploaded = new Set<string>();
+const unavailable = new Set<string>();
+
+/** Foto's die nog naar GitHub moeten: wat de gedeelde gegevens al gebruiken, staat er per definitie al. */
+function photosToSend(data: AppData, remote: AppData | undefined): string[] {
+  const there = new Set(remote ? allPhotos(remote) : []);
+  return [...new Set(allPhotos(data))].filter((src) => isInline(src) || (!there.has(src) && !uploaded.has(src) && !unavailable.has(src)));
 }
 
-/** Nieuwe foto's (nog als data-URL) uploaden en in de gegevens vervangen door hun pad. */
-async function uploadPhotos(cfg: SyncConfig) {
-  const pending = new Set<string>();
-  for (const p of Object.values(getData().projects)) for (const ph of photosOf(p)) if (ph.startsWith('data:')) pending.add(ph);
-  if (!pending.size) return;
-  const map = new Map<string, string>();
-  for (const dataUrl of pending) {
-    const b64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
-    const path = `photos/${await sha1(b64)}.jpg`;
+async function uploadPhotos(cfg: SyncConfig, remote: AppData | undefined) {
+  for (const src of photosToSend(getData(), remote)) {
+    // staat de foto nog in de gegevens zelf (opslag vol), dan gaat hij rechtstreeks naar GitHub
+    const path = isInline(src) ? await pathFor(src) : src;
+    const url = cachedPhoto(src) ?? (await getPhoto(src));
+    if (!url) { unavailable.add(path); continue; }
     const res = await gh(cfg, `/contents/${encodePath(path)}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: 'Foto toegevoegd', content: b64 }),
-    });
+      body: JSON.stringify({ message: 'Foto toegevoegd', content: base64Of(url) }),
+    }, 90_000);
     // 422 = bestaat al (zelfde foto), ook goed
-    if (!res.ok && res.status !== 422) throw new SyncError(explain(res.status));
-    await putPhoto(path, dataUrl);
-    photoMemory.set(path, dataUrl);
-    map.set(dataUrl, path);
+    if (!res.ok && res.status !== 422) throw new SyncError(explain(res));
+    uploaded.add(path);
+    if (path !== src) replacePhotoRefs(new Map([[src, path]]));
   }
-  replacePhotoRefs(map);
 }
 
-const photoMemory = new Map<string, string>();
+const toDataUrl = (blob: Blob) => new Promise<string>((resolve, reject) => {
+  const r = new FileReader();
+  r.onload = () => resolve(`data:image/jpeg;base64,${base64Of(String(r.result))}`);
+  r.onerror = () => reject(r.error);
+  r.readAsDataURL(blob);
+});
+
 const photoLoading = new Map<string, Promise<string | undefined>>();
 
-/** Geeft een toonbare foto terug: direct als data-URL, anders uit de cache of van GitHub. */
+/** Geeft een toonbare foto terug: uit het geheugen, van deze telefoon of van GitHub. */
 export function loadPhoto(src: string): Promise<string | undefined> {
-  if (src.startsWith('data:')) return Promise.resolve(src);
-  if (photoMemory.has(src)) return Promise.resolve(photoMemory.get(src));
+  const known = cachedPhoto(src);
+  if (known) return Promise.resolve(known);
   if (!photoLoading.has(src)) {
     photoLoading.set(src, (async () => {
       const local = await getPhoto(src);
-      if (local) { photoMemory.set(src, local); return local; }
+      if (local) { remember(src, local); return local; }
       if (!config) return undefined;
-      const res = await gh(config, `/contents/${encodePath(src)}`).catch(() => undefined);
-      if (!res?.ok) { photoLoading.delete(src); return undefined; }
-      const body = (await res.json()) as { content: string };
-      const url = `data:image/jpeg;base64,${body.content.replace(/\s/g, '')}`;
-      photoMemory.set(src, url);
-      await putPhoto(src, url);
+      // 'raw' werkt ook voor foto's boven 1 MB
+      const res = await gh(config, `/contents/${encodePath(src)}`, { headers: { Accept: RAW } }, 60_000).catch(() => undefined);
+      if (!res?.ok) return undefined;
+      const url = await toDataUrl(await res.blob());
+      remember(src, url);
+      unavailable.delete(src);
+      await putPhoto(src, url).catch(() => {});
       return url;
-    })());
+    })().catch(() => undefined).finally(() => photoLoading.delete(src)));
   }
   return photoLoading.get(src)!;
 }
-export const cachedPhoto = (src: string) => (src.startsWith('data:') ? src : photoMemory.get(src));
 
 /* ---------- Synchroniseren ---------- */
 
@@ -228,33 +254,43 @@ export async function syncNow() {
   if (!cfg) return;
   if (running) { again = true; return; }
   running = true;
+  waiting = false;
   setStatus({ ...status, state: 'bezig' });
   try {
-    await uploadPhotos(cfg);
-    for (let attempt = 0; attempt < 4; attempt++) {
+    let done = false;
+    for (let attempt = 0; attempt < 6 && !done; attempt++) {
+      if (attempt) await new Promise((r) => window.setTimeout(r, 200 + Math.random() * 400)); // de ander even voor laten gaan
+      await externalizePhotos();
       const remote = await fetchRemote(cfg);
+      await uploadPhotos(cfg, remote?.data);
       if (config !== cfg) return; // intussen ontkoppeld
       const before = getData();
       const merged = mergeData(before, remote?.data);
+      // kwam er tijdens het uploaden nog een foto bij? Dan eerst die: de gegevens verwijzen nooit naar een foto die er niet is
+      if (photosToSend(merged, remote?.data).length) { if (merged !== before) applyRemote(merged); continue; }
       if (canonical(toShared(merged)) !== canonical(toShared(before))) {
         report(before, merged);
         applyRemote(merged);
       }
       const out = canonical(toShared(merged));
-      if (remote && out === remote.canon) break;
-      if (await putRemote(cfg, out, remote?.sha)) break;
+      done = (!!remote && out === remote.canon) || (await putRemote(cfg, out, remote?.sha));
     }
+    if (!done) throw new SyncError('Bewaren op GitHub lukte niet. De app probeert het straks opnieuw.');
     setStatus({ state: 'ok', last: Date.now() });
     // opruimen mag nooit het bijwerken in de weg zitten
     try { await cleanupPhotos(cfg); } catch { /* volgende keer */ }
   } catch (e) {
-    setStatus({ ...status, state: 'fout', error: e instanceof SyncError ? e.message : 'Er ging iets mis bij het bijwerken.' });
+    waiting = true;
+    setStatus({ last: status.last, state: 'fout', error: e instanceof SyncError ? e.message : 'Er ging iets mis bij het bijwerken.', attention: !(e instanceof SyncError) || e.attention });
   } finally {
     running = false;
+    reviveDue(); // pas nu: misschien had de ander het onderhoud al gedaan
     if (again) { again = false; void syncNow(); }
   }
 }
 
+/** Er staat nog een wijziging klaar die niet verstuurd is. */
+let waiting = false;
 let debounce: number | undefined;
 function scheduleSync(delay = 2000) {
   if (!config) return;
@@ -268,8 +304,11 @@ export function startSync() {
   if (started) return;
   started = true;
   if (config) setActor(config.name);
-  onLocalChange(() => scheduleSync());
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') scheduleSync(300); });
+  onLocalChange(() => { waiting = true; scheduleSync(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') scheduleSync(300);
+    else if (waiting) scheduleSync(0); // app gaat weg: niet wachten, anders ziet de ander het pas als je terugkomt
+  });
   window.addEventListener('online', () => scheduleSync(300));
   window.setInterval(() => { if (document.visibilityState === 'visible') void syncNow(); }, 45_000);
   scheduleSync(500);
@@ -281,6 +320,8 @@ export async function connect(cfg: SyncConfig) {
   localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
   setActor(config.name);
   cache = undefined;
+  uploaded.clear();
+  unavailable.clear();
   setStatus({ state: 'bezig' });
   await syncNow();
 }

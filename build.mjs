@@ -28,10 +28,11 @@ const result = await esbuild.build({
   logLevel: 'info',
 });
 
-// versie = hash van de gebouwde bestanden, zodat de service worker updates oppikt
+// versie = hash van alles wat de telefoon bewaart, zodat de service worker elke wijziging oppikt
 const js = await readFile(`${out}/app.js`);
-const css = await readFile(`${out}/app.css`).catch(() => Buffer.from(''));
-const version = createHash('sha1').update(js).update(css).digest('hex').slice(0, 10);
+const hash = createHash('sha1');
+for (const f of ['app.js', 'app.css', 'index.html', 'sw.js', 'manifest.webmanifest', 'icon.svg', 'icons-all.json']) hash.update(await readFile(`${out}/${f}`));
+const version = hash.digest('hex').slice(0, 10);
 const sw = await readFile(`${out}/sw.js`, 'utf8');
 await writeFile(`${out}/sw.js`, sw.replace('__VERSION__', version));
 const html = await readFile(`${out}/index.html`, 'utf8');

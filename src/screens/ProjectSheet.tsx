@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import { derive, formatRange, MAINTENANCE, nameWithRoom, peopleOf } from '../logic';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { derive, formatRange, MAINTENANCE, nameWithRoom, peopleOf, waitingFor, waitingText } from '../logic';
 import { useSyncConfig } from '../sync';
 import { altMembers, altRoot, canBeAlternative, normalizeRecurring, canDependOn, createProject, DEFAULT_ROOMS, getData, setAlternative, updateProject, useData } from '../store';
 import { useExperimental } from '../flags';
@@ -23,7 +23,7 @@ export interface SheetPrefill {
   doer?: Doer;
 }
 
-export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?: string; prefill?: SheetPrefill; onClose: () => void; onCreated?: (id: string) => void }) {
+export function ProjectSheet({ editId, toEstimate, prefill, onClose, onCreated }: { editId?: string; /** open bij de inschatting */ toEstimate?: boolean; prefill?: SheetPrefill; onClose: () => void; onCreated?: (id: string) => void }) {
   const data = useData();
   const existing = editId ? data.projects[editId] : undefined;
   const [title, setTitle] = useState(existing?.title ?? prefill?.title ?? '');
@@ -80,12 +80,14 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
     if (!deps.length) return undefined;
     const tmpId = editId ?? '__nieuw__';
     const base = getData();
-    const tmp: Project = { ...(existing ?? { id: tmpId, quotes: [], steps: [], notes: '', createdAt: 0, updatedAt: 0, status: 'open' as const }), id: tmpId, title: title || 'Dit project', room, deps } as Project;
+    const tmp: Project = { ...(existing ?? { id: tmpId, quotes: [], steps: [], notes: '', createdAt: 0, updatedAt: 0, status: 'open' as const }), id: tmpId, title: 'Dit project', room, deps } as Project;
     const d = derive({ ...base, projects: { ...base.projects, [tmpId]: tmp } });
     const t = d.trajecten.find((x) => x.id === d.trajectOf[tmpId]);
-    const blockers = deps.filter((x) => x.kind === 'hard' && base.projects[x.id]?.status !== 'klaar').map((x) => base.projects[x.id] && nameWithRoom(base.projects[x.id])).filter(Boolean);
-    return { step: d.depth[tmpId], name: t?.name, blockers };
-  }, [deps, room, title, data]);
+    const waiting = waitingFor(tmp, base.projects, d);
+    return { step: d.depth[tmpId], name: t?.name, blockers: waiting.length, text: waitingText(waiting, base.projects) };
+  }, [deps, room, data]);
+  const estimateRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (toEstimate) estimateRef.current?.scrollIntoView({ block: 'start' }); }, []);
 
   const valid = title.trim().length > 0;
 
@@ -235,7 +237,7 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
                 <div className="level-badge sm"><small>STAP</small><b>{preview.step}</b></div>
                 <span style={{ fontSize: 13 }}>
                   Wordt stap {preview.step} in het {preview.name ?? 'traject'}
-                  {preview.blockers.length ? ` en kan beginnen zodra ${preview.blockers.join(' en ')} klaar ${preview.blockers.length === 1 ? 'is' : 'zijn'}.` : ' en kan meteen beginnen.'}
+                  {preview.blockers ? ` en kan beginnen zodra ${preview.text} klaar ${preview.blockers === 1 ? 'is' : 'zijn'}.` : ' en kan meteen beginnen.'}
                 </span>
               </div>
             )}
@@ -293,7 +295,7 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
               </div>
             )}
 
-            {more && <div className="section">
+            {more && <div className="section" ref={estimateRef}>
               <div className="section-head"><span className="section-label">Inschatting · optioneel</span></div>
               <div className="list">
                 <div className="form-row">

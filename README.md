@@ -20,7 +20,7 @@ De projecten kunnen worden gedeeld via de privé-repository `huisprojecten-data`
 2. Open in de app ⚙︎ › **Samen gebruiken** › **Zelf instellen** en vul je naam, `yorbott/huisprojecten-data` en het token in.
 3. Laat de ander de QR-code scannen die dan verschijnt. Staat de app bij haar op het beginscherm, kopieer dan de koppelcode en plak die in de app bij **Samen gebruiken** › **Ik heb een code**.
 
-De app werkt daarna vanzelf bij: na elke wijziging, bij het openen en elke 45 seconden. Wijzigingen worden per veld samengevoegd, dus als de een een stap afvinkt terwijl de ander een offerte toevoegt, blijven ze allebei bewaard. De gegevens staan in `data.json`, foto's van varianten in `photos/`.
+De app werkt daarna vanzelf bij: na elke wijziging, bij het openen en elke 45 seconden. Wijzigingen worden per veld samengevoegd, dus als de een een stap afvinkt terwijl de ander een offerte toevoegt, blijven ze allebei bewaard. De gegevens staan in `data.json`, foto's in `photos/`.
 
 ## Wat zit erin (versie 0.1)
 
@@ -48,7 +48,7 @@ npm run build     # bouwt naar ./dist
 npm test          # test de opslag, het samenvoegen en de rekenlogica
 ```
 
-Elke push naar `main` wordt automatisch gebouwd en op GitHub Pages gezet (zie `.github/workflows/deploy.yml`).
+Elke push naar `main` wordt automatisch gebouwd, getest en op GitHub Pages gezet (zie `.github/workflows/deploy.yml`). Klopt er iets niet, dan blijft de vorige versie staan.
 
 ## Planning
 

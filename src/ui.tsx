@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type TouchEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react';
+import { useLayer } from './back';
 import type { Project, ProjectState } from './types';
 import { ICON_SVG } from './icons';
 import { iconOf, roomColor } from './projectIcon';
@@ -104,6 +105,10 @@ export function useSticky<T>(key: string, initial: T): [T, (v: T) => void] {
   return [value, (v) => { sticky.set(key, v); setValue(v); }];
 }
 
+const drafts = new Set<() => void>();
+/** Bewaart alles wat nog in een open tekstveld staat. */
+export const flushDrafts = () => drafts.forEach((flush) => flush());
+
 /**
  * Tekstveld dat zichzelf bewaart: even na het typen, bij het verlaten van het veld en als de pagina
  * sluit. Past de ander de tekst aan, dan zie je dat meteen, behalve terwijl je zelf typt.
@@ -127,12 +132,13 @@ export function useDraft(value: string, save: (text: string) => void, delay = 40
     setText(r.latest);
   };
   useEffect(adopt, [value]);
-  useEffect(() => flush, []);
+  useEffect(() => { drafts.add(flush); return () => { drafts.delete(flush); flush(); }; }, []);
   return {
     value: text,
     onChange: (e: { target: { value: string } }) => {
       const r = ref.current;
       r.text = e.target.value;
+      r.focus = true;
       setText(r.text);
       window.clearTimeout(r.timer);
       r.timer = window.setTimeout(flush, delay);
@@ -161,6 +167,7 @@ export function Sheet({ children, onClose, white, top, unsaved }: SheetProps) {
     (document.activeElement as HTMLElement | null)?.blur?.();
     setAsking(true);
   };
+  useLayer(!leaving, cancel);
   const sheetRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef(cancel);
@@ -260,6 +267,7 @@ export interface Action {
 
 export function ActionSheet({ actions, onClose, title, cancelLabel = 'Annuleer', over }: { actions: Action[]; onClose: () => void; title?: string; cancelLabel?: string; /** boven een open sheet */ over?: boolean }) {
   const { leaving, close } = useClosing(onClose, 200);
+  useLayer(!leaving, close);
   return (
     <>
       <div className={`sheet-backdrop${over ? ' over' : ''}${leaving ? ' leaving' : ''}`} onClick={close} />
@@ -312,8 +320,9 @@ export function ToastHost() {
   );
 }
 
+/** Leest een bedrag: 1.500, 1500, 12,50 en 12.50 (een punt of komma met één of twee cijfers erachter is voor centen). */
 export function parseEuro(s: string): number | undefined {
-  const clean = s.replace(/[^\d,.-]/g, '').replace(/\./g, '').replace(',', '.');
+  const clean = s.replace(/[^\d,.-]/g, '').replace(/[.,](?=\d{1,2}$)/, '#').replace(/[.,]/g, '').replace('#', '.');
   if (!clean) return undefined;
   const n = Math.round(Number(clean));
   return Number.isFinite(n) ? n : undefined;
@@ -332,11 +341,11 @@ export function SwipeRow({ children, actions, className = 'row' }: { children: R
   const [dragging, setDragging] = useState(false);
   const start = useRef<{ x: number; y: number; base: number; horizontal?: boolean } | null>(null);
 
-  const onTouchStart = (e: TouchEvent) => {
+  const onTouchStart = (e: ReactTouchEvent) => {
     const t = e.touches[0];
     start.current = { x: t.clientX, y: t.clientY, base: x };
   };
-  const onTouchMove = (e: TouchEvent) => {
+  const onTouchMove = (e: ReactTouchEvent) => {
     const s = start.current;
     if (!s) return;
     const t = e.touches[0];

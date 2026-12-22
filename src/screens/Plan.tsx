@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { dueText, effortOf, estimate, formatRange, goalInfo, impactOf, isRecurring, nameWithRoom, repeatLabel, pendingChoice, roomOf, variantEstimate, type Derived, type Traject } from '../logic';
+import { dueText, effortOf, estimate, formatRange, goalInfo, impactOf, isRecurring, nameWithRoom, repeatLabel, waitingFor, waitingText, pendingChoice, roomOf, variantEstimate, type Derived, type Traject } from '../logic';
 import { renameRoom, setGoal, setHideDone, useData, useDerived, useHideDone } from '../store';
 import type { AppData, Effort } from '../types';
 import { letter } from './Variants';
@@ -22,8 +22,7 @@ export function subFor(id: string, data: AppData, d: Derived): string {
   if (s === 'beschikbaar' && group && !chosen) return `Kan nu · of ${group.filter((m) => m !== id).map((m) => nameWithRoom(data.projects[m])).join(' of ')}`;
   if (s === 'klaar') return ['Klaar', p.actualCost != null ? formatRange({ min: p.actualCost, max: p.actualCost }) : ''].filter(Boolean).join(' · ');
   if (s === 'op_slot') {
-    const waiting = p.deps.filter((x) => x.kind === 'hard' && data.projects[x.id] && data.projects[x.id].status !== 'klaar');
-    return `Wacht op ${waiting.map((x) => nameWithRoom(data.projects[x.id])).join(' en ')}`;
+    return `Wacht op ${waitingText(waitingFor(p, data.projects, d), data.projects)}`;
   }
   if (s === 'bezig') {
     const done = p.steps.filter((x) => x.done).length;
@@ -62,10 +61,10 @@ export function DoneFilterButton() {
 }
 
 /** Regel onderaan als er iets verborgen is, zodat niemand zich afvraagt waar het gebleven is. */
-export function HiddenNote() {
+export function HiddenNote({ maintenance = true }: { /** hoort onderhoud ook bij wat verborgen is? */ maintenance?: boolean }) {
   const data = useData();
   const hide = useHideDone();
-  const n = Object.values(data.projects).filter((p) => p.status === 'klaar').length;
+  const n = Object.values(data.projects).filter((p) => p.status === 'klaar' && (maintenance || !isRecurring(p))).length;
   if (!hide || n === 0) return null;
   return (
     <p className="row-sub" style={{ textAlign: 'center', fontSize: 13, margin: '6px 0 0' }}>
@@ -502,7 +501,7 @@ function Trajecten({ nav }: { nav: Nav }) {
       {d.losse.some((i) => !(goalActive && i === data.goalId)) && <LosseKlussen nav={nav} />}
       <Onderhoud nav={nav} />
       {!hide && finished.map((t) => <TrajectCard key={t.id} t={t} nav={nav} />)}
-      <HiddenNote />
+      <HiddenNote maintenance={false} />
       {d.trajecten.length === 0 && (
         <p className="row-sub" style={{ fontSize: 13, lineHeight: 1.4, padding: '0 4px', margin: 0 }}>
           Geef bij een project aan waarop het wacht. Dan ontstaat hier vanzelf een traject.
@@ -550,10 +549,15 @@ function Matrix({ nav }: { nav: Nav }) {
   const [axis, setAxisState] = useState<Axis>(readAxis);
   const setAxis = (a: Axis) => { setAxisState(a); setPicked(undefined); try { localStorage.setItem(AXIS_KEY, a); } catch { /* niet beschikbaar */ } };
 
-  const projects = Object.values(data.projects)
+  const open = Object.values(data.projects)
     .filter((p) => p.status !== 'klaar' && !isRecurring(p) && d.state[p.id] !== 'afgevallen' && (!onlyOpen || d.state[p.id] !== 'op_slot'))
     .sort((a, b) => (impactOf(b) ?? 3) - (impactOf(a) ?? 3) || EFFORTS.indexOf(effortOf(a) ?? 'M') - EFFORTS.indexOf(effortOf(b) ?? 'M') || a.title.localeCompare(b.title, 'nl'));
   const mid = (r?: { min: number; max: number }) => (r ? (r.min + r.max) / 2 : undefined);
+  // zonder moeite of impact weten we niet waar een project hoort: niet gokken, maar vragen
+  const known = (e: { effort?: Effort; impact?: number }) => e.impact != null && (axis === 'kosten' || e.effort != null);
+  const isKnown = (p: (typeof open)[number]) => (pendingChoice(p) ? p.variants.every((v) => known(variantEstimate(p, v))) : known({ effort: effortOf(p), impact: impactOf(p) }));
+  const projects = open.filter(isKnown);
+  const noEstimate = open.filter((p) => !isKnown(p));
   // nog niet gekozen tussen varianten met een eigen inschatting? Dan krijgt elke variant een eigen bolletje
   const all: Entry[] = projects.flatMap((p, n) => pendingChoice(p)
     ? p.variants.map((v, vi) => { const e = variantEstimate(p, v); return { key: `${p.id}:${vi}`, id: p.id, vi, label: `${n + 1}${letter(vi)}`, effort: e.effort, impact: e.impact, cost: mid(e.cost) }; })
@@ -721,12 +725,29 @@ function Matrix({ nav }: { nav: Nav }) {
           </div>
         );
       })}
+      {noEstimate.length > 0 && (
+        <div className="section">
+          <div className="section-head"><span className="section-label">Nog geen inschatting</span><span className="section-meta">staat niet in de matrix</span></div>
+          <div className="list">
+            {noEstimate.map((p) => (
+              <button key={p.id} className="row tappable" onClick={() => nav.openEdit(p.id, true)}>
+                <ProjectIcon p={p} size={30} />
+                <span className="row-main">
+                  <span className="row-title">{p.title}</span>
+                  <span className="row-sub">{[roomOf(p), STATE_LABEL[d.state[p.id]]].filter(Boolean).join(' · ')}</span>
+                </span>
+                <span style={{ color: 'var(--accent)', fontSize: 14 }}>{axis === 'kosten' || effortOf(p) ? 'Impact invullen' : impactOf(p) != null ? 'Moeite invullen' : 'Invullen'}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {noPrice.length > 0 && (
         <div className="section">
           <div className="section-head"><span className="section-label">Nog geen prijs</span></div>
           <div className="list">
             {noPrice.map((p) => (
-              <button key={p.id} className="row tappable" onClick={() => nav.openEdit(p.id)}>
+              <button key={p.id} className="row tappable" onClick={() => nav.openEdit(p.id, true)}>
                 <ProjectIcon p={p} size={30} />
                 <span className="row-main">
                   <span className="row-title">{p.title}</span>

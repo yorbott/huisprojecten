@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mergeData } from '../src/merge';
-import { derive, goalInfo, timeSlots } from '../src/logic';
+import { budgetInfo, derive, expectedCost, goalInfo, timeSlots, waitingFor, waitingText } from '../src/logic';
+import { parseEuro } from '../src/ui';
 import { sampleData } from '../src/sample';
 import {
-  addIdea, addStep, createProject, emptyData, getData, moveStep, readBackup, removeIdea, removeStep, renameStep, replaceAll, setBudget, updateIdea, updateProject,
+  addIdea, addQuote, addStep, applyRemote, chooseQuote, completeProject, createProject, emptyData, getData, moveStep, readBackup, redoNow, removeIdea, removeQuote, removeStep,
+  renameRoom, renameStep, replaceAll, reviveDue, setBudget, setClockOffset, setCompletionCost, startProject, toggleStep, updateIdea, updateProject,
 } from '../src/store';
 import type { AppData } from '../src/types';
 
@@ -117,7 +119,7 @@ test('een onleesbare back-up wordt geweigerd', () => {
   assert.equal(readBackup('geen json'), undefined);
   assert.equal(readBackup('{"version":2,"projects":{}}'), undefined);
   assert.equal(readBackup('{"version":1}'), undefined);
-  assert.equal(Object.keys(readBackup(JSON.stringify(sampleData()))!.projects).length, Object.keys(sampleData().projects).length);
+  assert.equal(Object.keys(readBackup(JSON.stringify(sampleData()))!.data.projects).length, Object.keys(sampleData().projects).length);
 });
 
 test('doel en benodigde tijd', () => {
@@ -130,4 +132,128 @@ test('doel en benodigde tijd', () => {
   assert.deepEqual(timeSlots(data.projects['s-glas']), ['middag']);
   assert.deepEqual(timeSlots(data.projects['s-keuken']), ['weekend', 'langer']); // hangt af van de variant
   assert.deepEqual(timeSlots({ ...data.projects['s-glas'], effort: undefined }), []);
+});
+
+test('een keuze die de ander nooit zag, overleeft een latere wijziging van die ander', async () => {
+  fresh();
+  const id = project();
+  addQuote(id, 'Bouwbedrijf', 500);
+  const other = copy(getData());
+  await wait();
+  chooseQuote(id, getData().projects[id].quotes[0].id);
+  const mine = copy(getData());
+  await wait();
+  applyRemote(other);
+  updateProject(id, { title: 'Andere naam' });
+  const theirs = copy(getData());
+  for (const m of [mergeData(mine, theirs), mergeData(theirs, mine)]) {
+    assert.equal(m.projects[id].chosenQuoteId, mine.projects[id].chosenQuoteId);
+    assert.equal(m.projects[id].title, 'Andere naam');
+  }
+});
+
+const DAY = 86_400_000;
+const recurring = (extra = {}) => createProject({ title: 'Rookmelders', room: '', deps: [], repeatMonths: 6, ...extra });
+
+test('onderhoud dat de ander al deed, springt niet terug naar open', async () => {
+  fresh();
+  const id = recurring();
+  addStep(id, 'Testen');
+  toggleStep(id, getData().projects[id].steps[0].id);
+  completeProject(id);
+  // een halfjaar geleden gedaan, twee dagen geleden weer aan de beurt
+  const d = copy(getData());
+  const p = d.projects[id];
+  p.dueAt = Date.now() - 2 * DAY;
+  p.completedAt = p.updatedAt = p.createdAt = Date.now() - 180 * DAY;
+  p.log![0].doneAt = p.completedAt;
+  for (const k of Object.keys(p.fieldTimes!)) p.fieldTimes![k] = p.completedAt;
+  p.steps[0].at = p.completedAt;
+  const stale = copy(d);
+  // de een ziet dat het aan de beurt is en doet het
+  applyRemote(d);
+  reviveDue();
+  assert.equal(getData().projects[id].status, 'open');
+  assert.equal(getData().projects[id].steps[0].done, false);
+  toggleStep(id, getData().projects[id].steps[0].id);
+  completeProject(id);
+  const done = copy(getData());
+  await wait();
+  // de ander opent later de app, met oude gegevens
+  applyRemote(stale);
+  reviveDue();
+  for (const m of [mergeData(getData(), done), mergeData(done, getData())]) {
+    assert.equal(m.projects[id].status, 'klaar');
+    assert.equal(m.projects[id].steps[0].done, true);
+    assert.equal(m.projects[id].log?.length, 2);
+  }
+});
+
+test('onderhoud kan ook eerder, ook als de klok van de telefoon voorloopt', () => {
+  fresh();
+  setClockOffset(-60_000);
+  const id = recurring();
+  completeProject(id);
+  redoNow(id);
+  setClockOffset(0);
+  assert.equal(getData().projects[id].status, 'open');
+});
+
+test('budget: kosten van onderhoud tellen mee, en bij bezig telt wat al betaald is', () => {
+  fresh();
+  const year = new Date().getFullYear();
+  setBudget(year, 5000);
+  const id = recurring();
+  completeProject(id);
+  setCompletionCost(id, 120);
+  const busy = createProject({ title: 'Zolder', room: '', deps: [], costMin: 500, costMax: 800 });
+  startProject(busy);
+  const info = () => budgetInfo(getData(), derive(getData()), year);
+  assert.equal(info().spent, 120);
+  assert.deepEqual(info().unknownIds, []);
+  assert.deepEqual(expectedCost(getData().projects[busy]), { min: 500, max: 800 });
+  updateProject(busy, { actualCost: 600 });
+  assert.deepEqual(expectedCost(getData().projects[busy]), { min: 600, max: 800 });
+  updateProject(busy, { actualCost: 2000 });
+  assert.equal(info().left, 5000 - 120 - 2000);
+});
+
+test('bij een keuzepunt telt één alternatief, in kosten, stappen en tekst', () => {
+  const data = { ...sampleData(), goalId: 's-schilder-wk' };
+  const d = derive(data);
+  assert.deepEqual(d.routeCost, { min: 1100, max: 6850 });
+  assert.equal(goalInfo(data, d)!.left, 2);
+  const text = (id: string) => waitingText(waitingFor(data.projects[id], data.projects, d), data.projects);
+  assert.equal(text('s-schilder-wk'), 'Vloerverwarming woonkamer of Radiatoren vervangen (woonkamer)');
+  assert.equal(text('s-douche'), 'Badkamer betegelen');
+});
+
+test('bedragen lezen', () => {
+  for (const [text, n] of [['1500', 1500], ['1.500', 1500], ['€\u00a01.500', 1500], ['12.50', 13], ['12,40', 12], ['1.500,50', 1501], ['12.500', 12500], ['', undefined], ['abc', undefined]] as const) assert.equal(parseEuro(text), n, text);
+});
+
+test('een hernoemde ruimte komt niet terug onder de oude naam', async () => {
+  fresh();
+  const id = createProject({ title: 'Kast', room: 'Hobbykamer', deps: [] });
+  const other = copy(getData());
+  await wait();
+  renameRoom('Hobbykamer', 'Atelier');
+  for (const m of [mergeData(getData(), other), mergeData(other, getData())]) {
+    assert.deepEqual(m.rooms, ['Atelier']);
+    assert.equal(m.projects[id].room, 'Atelier');
+  }
+});
+
+test('een gekozen offerte is na Herstel weer gekozen', () => {
+  fresh();
+  const id = project();
+  addQuote(id, 'A', 100);
+  addQuote(id, 'B', 200);
+  const [a] = getData().projects[id].quotes;
+  chooseQuote(id, a.id);
+  const undo = removeQuote(id, a.id);
+  assert.equal(getData().projects[id].chosenQuoteId, undefined);
+  undo();
+  assert.equal(getData().projects[id].chosenQuoteId, a.id);
+  assert.deepEqual(getData().projects[id].quotes.map((q) => q.party), ['A', 'B']);
 });

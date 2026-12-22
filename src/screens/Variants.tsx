@@ -1,18 +1,20 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { formatRange, rawPoints, variantEstimate } from '../logic';
+import { cachedPhoto, storePhoto } from '../photos';
 import { addVariant, chooseVariant, getData, removeVariant, updateVariant, useData } from '../store';
 import type { Effort, Project, Variant } from '../types';
+import { useLayer } from '../back';
 import { EFFORT_HINT, Icon, IMPACT_HINT, parseEuro, Sheet, toast } from '../ui';
 import { roomColor } from '../projectIcon';
-import { cachedPhoto, loadPhoto } from '../sync';
+import { loadPhoto } from '../sync';
 
 /** Foto uit een variant: lokaal, uit de cache of (bij samen gebruiken) van GitHub. */
 export function Photo({ src }: { src: string }) {
-  const [loaded, setLoaded] = useState<string>();
-  const url = cachedPhoto(src) ?? loaded;
+  const [loaded, setLoaded] = useState(() => ({ src, url: cachedPhoto(src) }));
+  const url = loaded.src === src ? loaded.url : cachedPhoto(src);
   useEffect(() => {
     let alive = true;
-    if (!cachedPhoto(src)) loadPhoto(src).then((u) => { if (alive) setLoaded(u); });
+    void loadPhoto(src).then((u) => { if (alive) setLoaded({ src, url: u }); });
     return () => { alive = false; };
   }, [src]);
   return url ? <img src={url} alt="" /> : <span className="photo-loading" />;
@@ -22,8 +24,12 @@ export const letter = (i: number) => String.fromCharCode(65 + i);
 const isEmpty = (v: Variant) => !v.title.trim() && !v.photos.length && !v.pros.length && !v.cons.length && !v.notes.trim() && v.costMin == null && v.costMax == null && v.effort == null && v.impact == null;
 const costOf = (v: Variant) => (v.costMin != null || v.costMax != null ? { min: Math.min(v.costMin ?? v.costMax!, v.costMax ?? v.costMin!), max: Math.max(v.costMin ?? 0, v.costMax ?? 0) } : undefined);
 
-/** Verkleint een foto tot max. 1280 px, zodat hij licht genoeg is om lokaal te bewaren. */
-export async function shrink(file: File): Promise<string> {
+/** Verkleint een foto tot max. 1280 px, bewaart hem en geeft terug waar hij staat. */
+export async function addPhoto(file: File): Promise<string> {
+  return storePhoto(await shrink(file));
+}
+
+async function shrink(file: File): Promise<string> {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
@@ -142,6 +148,7 @@ function PointList({ items, kind, onChange }: { items: string[]; kind: 'pro' | '
 
 function VariantSheet({ projectId, variantId, onClose }: { projectId: string; variantId: string; onClose: () => void }) {
   const [viewing, setViewing] = useState<number>();
+  useLayer(viewing != null, () => setViewing(undefined));
   const fileRef = useRef<HTMLInputElement>(null);
   const p = useData().projects[projectId];
   const index = p?.variants.findIndex((v) => v.id === variantId) ?? -1;
@@ -158,14 +165,23 @@ function VariantSheet({ projectId, variantId, onClose }: { projectId: string; va
   const isChosen = p.chosenVariantId === variantId;
   const name = `Variant ${letter(index)}`;
 
+  const deletePhoto = (at: number) => {
+    const src = v.photos[at];
+    set({ photos: v.photos.filter((_, i) => i !== at) });
+    toast('Foto verwijderd', { label: 'Herstel', onClick: () => {
+      const cur = getData().projects[projectId]?.variants.find((x) => x.id === variantId);
+      if (cur && !cur.photos.includes(src)) { const photos = [...cur.photos]; photos.splice(at, 0, src); set({ photos }); }
+    } });
+  };
+
   const onFiles = async (files: FileList | null) => {
     if (!files?.length) return;
     const added: string[] = [];
     for (const f of Array.from(files)) {
-      try { added.push(await shrink(f)); } catch { toast('Deze foto kon niet worden geladen'); }
+      try { added.push(await addPhoto(f)); } catch { toast('Deze foto kon niet worden geladen'); }
     }
-    const cur = getData().projects[projectId].variants.find((x) => x.id === variantId)!;
-    set({ photos: [...cur.photos, ...added] });
+    const cur = getData().projects[projectId]?.variants.find((x) => x.id === variantId);
+    if (cur && added.length) set({ photos: [...cur.photos, ...added] });
   };
 
   return (
@@ -261,14 +277,14 @@ function VariantSheet({ projectId, variantId, onClose }: { projectId: string; va
                 <Icon name="check" size={20} stroke={2.8} />Kies deze variant
               </button>
             )}
-            <button className="btn danger" onClick={() => { close(); window.setTimeout(() => { removeVariant(projectId, variantId); toast(`${name} verwijderd`); }, 260); }}>Verwijder variant</button>
+            <button className="btn danger" onClick={() => { close(); window.setTimeout(() => toast(`${name} verwijderd`, { label: 'Herstel', onClick: removeVariant(projectId, variantId) }), 260); }}>Verwijder variant</button>
           </div>
 
           {viewing != null && v.photos[viewing] && (
             <div className="photo-viewer" onClick={() => setViewing(undefined)}>
               <Photo src={v.photos[viewing]} />
               <div className="photo-viewer-bar" onClick={(e) => e.stopPropagation()}>
-                <button onClick={() => { set({ photos: v.photos.filter((_, i) => i !== viewing) }); setViewing(undefined); }}>Verwijder</button>
+                <button onClick={() => { deletePhoto(viewing); setViewing(undefined); }}>Verwijder</button>
                 <button style={{ fontWeight: 600 }} onClick={() => setViewing(undefined)}>Sluit</button>
               </div>
             </div>

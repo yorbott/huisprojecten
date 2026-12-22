@@ -115,12 +115,17 @@ export function chosenQuote(p: Pick<Project, 'quotes' | 'chosenQuoteId'>) {
   return p.chosenQuoteId ? p.quotes.find((q) => q.id === p.chosenQuoteId) : undefined;
 }
 
-/** Wat een project kost: werkelijk betaald als klaar, anders de gekozen offerte, anders de schatting. */
+/**
+ * Wat een project kost: werkelijk betaald als klaar, anders de gekozen offerte, anders de schatting.
+ * Is er al meer betaald dan verwacht terwijl het nog bezig is, dan telt wat er betaald is.
+ */
 export function expectedCost(p: Project): Range | undefined {
-  if (p.status === 'klaar' && p.actualCost != null) return { min: p.actualCost, max: p.actualCost };
+  const paid = p.actualCost;
+  if (p.status === 'klaar' && paid != null) return { min: paid, max: paid };
   const q = chosenQuote(p);
-  if (q) return { min: q.amount, max: q.amount };
-  return estimate(p);
+  const r = q ? { min: q.amount, max: q.amount } : estimate(p);
+  if (p.status !== 'bezig' || paid == null) return r;
+  return r ? { min: Math.max(r.min, paid), max: Math.max(r.max, paid) } : { min: paid, max: paid };
 }
 
 /** Wat je hebt betaald: werkelijk bedrag, anders de gekozen offerte. */
@@ -489,7 +494,7 @@ export function derive(data: AppData, exp = getExperimental()): Derived {
     (a === goal ? 1 : 0) - (b === goal ? 1 : 0) ||
     Number(projects[b].status === 'klaar') - Number(projects[a].status === 'klaar') ||
     depth[a] - depth[b] || projects[a].title.localeCompare(projects[b].title, 'nl'));
-  const routeCost = sumRanges([...route].map((i) => expectedCost(projects[i])));
+  const routeCost = openCost([...route]);
 
   // onderhoud levert elke keer punten op
   const points = ids.reduce((s, i) => {
@@ -508,6 +513,26 @@ export function bestScore(p: Project, d: Derived, projects: Record<string, Proje
   return (impactOf(p) ?? 3) * 2 - effortIdx * 1.2 + d.unlocks[p.id].length * 1.5 + (d.route.has(p.id) ? 3 : 0) - softOpen * 2;
 }
 
+/** Aantal projecten dat je echt gaat doen: bij een keuzepunt waarin je nog moet kiezen telt er één. */
+const countSteps = (ids: string[], d: Derived) => new Set(ids.map((i) => { const r = d.alt.rootOf[i]; return d.alt.members[r] && !d.alt.chosen[r] ? r : i; })).size;
+
+/**
+ * Waar een project op wacht, in groepjes: van elk groepje moet er één klaar zijn (alternatieven van een keuzepunt).
+ * Wat al gelukt is of afviel, staat er niet bij.
+ */
+export function waitingFor(p: Project, projects: Record<string, Project>, d: Derived): string[][] {
+  const groups = new Map<string, string[]>();
+  for (const x of p.deps) {
+    if (x.kind !== 'hard' || x.id === p.id || !projects[x.id] || d.alt.dead.has(x.id)) continue;
+    const root = d.alt.rootOf[x.id];
+    groups.set(root, [...(groups.get(root) ?? []), x.id]);
+  }
+  return [...groups.values()].filter((g) => !g.some((i) => projects[i].status === 'klaar'));
+}
+
+/** "Leidingwerk en Tegels of Beton", voor in een zin. */
+export const waitingText = (groups: string[][], projects: Record<string, Project>) => groups.map((g) => g.map((i) => nameWithRoom(projects[i])).join(' of ')).join(' en ');
+
 /** Waar je staat op weg naar je doel. Leeg zonder doel, of als het doel al klaar is of afviel. */
 export function goalInfo(data: AppData, d: Derived) {
   const goal = data.goalId ? data.projects[data.goalId] : undefined;
@@ -515,8 +540,8 @@ export function goalInfo(data: AppData, d: Derived) {
   return {
     goal,
     nextId: d.routeSteps.find((i) => d.state[i] === 'beschikbaar' || d.state[i] === 'bezig'),
-    left: d.route.size,
-    total: d.routeSteps.length,
+    left: countSteps([...d.route], d),
+    total: countSteps(d.routeSteps, d),
     done: d.routeSteps.filter((i) => data.projects[i].status === 'klaar').length,
   };
 }

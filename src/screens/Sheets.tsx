@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { chosenQuote, isRecurring, EFFORT_POINTS, estimate, formatEuro, formatRange, levelFor, levelThreshold, nameWithRoom, pointsFor, roomOf, type LevelInfo } from '../logic';
-import { emptyData, exportJson, readBackup, reopenProject, replaceAll, restoreBackup, setCompletionCost, useData, useDerived, type CompletionResult } from '../store';
-import { useSyncConfig } from '../sync';
+import { allPhotos, makeBackup, restorePhotos } from '../photos';
+import { emptyData, readBackup, reopenProject, replaceAll, restoreBackup, setCompletionCost, useData, useDerived, type CompletionResult } from '../store';
+import { loadPhoto, useSyncConfig } from '../sync';
 import { BudgetSheet } from './Budget';
 import { BeforeAfter, usePhotoPicker } from './Photos';
 import { sampleData } from '../sample';
@@ -181,25 +182,36 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
     setConfirm({ title: `${what} vervangt wat er nu in de app staat: ${now}.`, label, run });
   };
 
-  const doExport = async () => {
-    const json = exportJson();
-    const name = `huisprojecten-${new Date().toISOString().slice(0, 10)}.json`;
-    const file = new File([json], name, { type: 'application/json' });
+  const photoCount = new Set(allPhotos(data)).size;
+  // het bestand maken kan even duren (foto's laden). Mag het deelscherm daarna niet meer vanzelf open, dan volgt een tweede tik
+  const [backup, setBackup] = useState<'bezig' | File>();
+  const share = async (file: File) => {
     const nav = navigator as Navigator & { canShare?: (d: unknown) => boolean };
     if (nav.canShare?.({ files: [file] })) {
       try {
         await navigator.share({ files: [file], title: 'Huisprojecten back-up' });
+        setBackup(undefined);
         return;
-      } catch {
-        /* geannuleerd */
+      } catch (e) {
+        if ((e as DOMException).name === 'AbortError') { setBackup(undefined); return; } // zelf geannuleerd
+        if ((e as DOMException).name === 'NotAllowedError' && backup !== file) { setBackup(file); return; }
       }
     }
     const url = URL.createObjectURL(file);
     const a = document.createElement('a');
     a.href = url;
-    a.download = name;
+    a.download = file.name;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    setBackup(undefined);
+  };
+  const doExport = async () => {
+    if (backup === 'bezig') return;
+    if (backup) { await share(backup); return; }
+    setBackup('bezig');
+    const { text, missing } = await makeBackup(loadPhoto);
+    if (missing) toast(`${missing} ${missing === 1 ? 'foto kon' : "foto's konden"} niet mee; probeer het later met internet`);
+    await share(new File([text], `huisprojecten-${new Date().toISOString().slice(0, 10)}.json`, { type: 'application/json' }));
   };
 
   return (
@@ -240,7 +252,7 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
               <div className="section-head"><span className="section-label">Back-up</span></div>
               <div className="list">
                 <button className="row tappable" onClick={doExport}>
-                  <span className="row-main"><span style={{ fontSize: 16, color: 'var(--accent)' }}>Back-up exporteren</span><span className="row-sub">{count} projecten als bestand bewaren</span></span>
+                  <span className="row-main"><span style={{ fontSize: 16, color: 'var(--accent)' }}>{backup === 'bezig' ? 'Back-up maken…' : backup ? 'Back-up staat klaar · tik om te bewaren' : 'Back-up exporteren'}</span><span className="row-sub">{count} {count === 1 ? 'project' : 'projecten'}{photoCount ? ` en ${photoCount} ${photoCount === 1 ? 'foto' : "foto's"}` : ''} als bestand bewaren</span></span>
                 </button>
                 <button className="row tappable" onClick={() => fileRef.current?.click()}>
                   <span className="row-main"><span style={{ fontSize: 16, color: 'var(--accent)' }}>Back-up terugzetten</span><span className="row-sub">{shared ? 'Zet ontbrekende projecten terug; niets wordt overschreven' : 'Vervangt alles wat nu in de app staat'}</span></span>
@@ -251,19 +263,20 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
                   const f = e.target.files?.[0];
                   if (!f) return;
                   const text = await f.text();
-                  if (shared) {
+                  const found = readBackup(text);
+                  if (!found) toast('Dit bestand kan ik niet lezen');
+                  else if (shared) {
                     // samen: alleen aanvullen, zodat nieuwer werk van jullie allebei blijft staan
-                    const n = restoreBackup(text);
-                    toast(n == null ? 'Dit bestand kan ik niet lezen' : n ? `${n} ${n === 1 ? 'project' : 'projecten'} teruggezet` : 'Alles uit deze back-up staat er al');
+                    await restorePhotos(found.photos);
+                    const n = restoreBackup(found.data);
+                    toast(n ? `${n} ${n === 1 ? 'project' : 'projecten'} teruggezet` : 'Alles uit deze back-up staat er al');
                   } else {
-                    const backup = readBackup(text);
-                    const n = Object.keys(backup?.projects ?? {}).length;
-                    if (!backup) toast('Dit bestand kan ik niet lezen');
-                    else askReplace(`Deze back-up met ${n} ${n === 1 ? 'project' : 'projecten'}`, 'Zet back-up terug', () => replace(backup, 'Back-up teruggezet'));
+                    const n = Object.keys(found.data.projects).length;
+                    askReplace(`Deze back-up met ${n} ${n === 1 ? 'project' : 'projecten'}`, 'Zet back-up terug', async () => { await restorePhotos(found.photos); replace(found.data, 'Back-up teruggezet'); });
                   }
                   e.target.value = '';
                 }} />
-              <span className="row-sub" style={{ padding: '0 4px' }}>Een back-up is een los bestand met al je projecten, handig om te bewaren of naar een nieuwe telefoon over te zetten.</span>
+              <span className="row-sub" style={{ padding: '0 4px' }}>Een back-up is een los bestand met al je projecten en foto's, handig om te bewaren of naar een nieuwe telefoon over te zetten.</span>
             </div>
 
             <div className="section">

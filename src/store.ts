@@ -2,7 +2,8 @@ import { useSyncExternalStore } from 'react';
 import { addMonths, derive, isRecurring, pointsFor, wouldCreateCycle } from './logic';
 import { useExperimental } from './flags';
 import type { AppData, Dep, Idea, Project, ProjectPhoto, Quote, Step, Variant } from './types';
-import { LIST_KEYS } from './merge';
+import { canonical, LIST_KEYS, mergeData, toShared } from './merge';
+import { toast } from './ui';
 
 export const DEFAULT_ROOMS = ['Badkamer', 'Keuken', 'Woonkamer', 'Slaapkamer', 'Zolder', 'Gang en trap', 'Tuin', 'Heel het huis'];
 
@@ -30,114 +31,195 @@ export function setClockOffset(ms: number) {
   clockOffset = Math.abs(ms) < 2000 ? 0 : Math.round(ms);
   try { localStorage.setItem(OFFSET_KEY, String(clockOffset)); } catch { /* niet beschikbaar */ }
 }
-let loaded = false;
+type LoadState = 'laden' | 'klaar' | 'fout';
+let loadState: LoadState = 'laden';
 const listeners = new Set<() => void>();
 
 /* ---------- IndexedDB (met localStorage als reserve) ---------- */
 
+const OPEN_TIMEOUT = 3000; // op iOS komt er soms nooit antwoord
+let dbPromise: Promise<IDBDatabase> | undefined;
+
+/** Eén verbinding voor alles. Valt die weg (iOS doet dat soms op de achtergrond), dan volgt vanzelf een nieuwe. */
 function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (dbPromise) return dbPromise;
+  const mine: Promise<IDBDatabase> = new Promise<IDBDatabase>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error('Opslag reageert niet')), OPEN_TIMEOUT);
     const req = indexedDB.open(DB_NAME, 2);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
       if (!db.objectStoreNames.contains(PHOTOS)) db.createObjectStore(PHOTOS);
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      window.clearTimeout(timer);
+      const db = req.result;
+      db.onclose = () => { if (dbPromise === mine) dbPromise = undefined; };
+      db.onversionchange = () => { db.close(); if (dbPromise === mine) dbPromise = undefined; };
+      resolve(db);
+    };
+    req.onerror = () => { window.clearTimeout(timer); reject(req.error); };
   });
+  dbPromise = mine;
+  mine.catch(() => { if (dbPromise === mine) dbPromise = undefined; });
+  return mine;
 }
 
-async function readStored(): Promise<AppData | undefined> {
-  try {
-    const db = await openDb();
-    const value = await new Promise<AppData | undefined>((resolve, reject) => {
-      const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(KEY);
-      req.onsuccess = () => resolve(req.result as AppData | undefined);
-      req.onerror = () => reject(req.error);
-    });
-    if (value) return value;
-  } catch {
-    /* val terug op localStorage */
-  }
-  try {
-    const raw = localStorage.getItem(DB_NAME);
-    return raw ? (JSON.parse(raw) as AppData) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Fotocache: gesynchroniseerde foto's (pad → data-URL), los van de projectgegevens. */
-export async function getPhoto(path: string): Promise<string | undefined> {
-  try {
-    const db = await openDb();
-    return await new Promise((resolve, reject) => {
-      const req = db.transaction(PHOTOS, 'readonly').objectStore(PHOTOS).get(path);
-      req.onsuccess = () => resolve(req.result as string | undefined);
-      req.onerror = () => reject(req.error);
-    });
-  } catch {
-    return undefined;
-  }
-}
-
-export async function putPhoto(path: string, dataUrl: string) {
-  try {
-    const db = await openDb();
-    db.transaction(PHOTOS, 'readwrite').objectStore(PHOTOS).put(dataUrl, path);
-  } catch {
-    /* negeer */
-  }
-}
-
-export async function deletePhoto(path: string) {
-  try {
-    const db = await openDb();
-    db.transaction(PHOTOS, 'readwrite').objectStore(PHOTOS).delete(path);
-  } catch {
-    /* negeer */
-  }
-}
-
-let saveTimer: number | undefined;
-function scheduleSave() {
-  window.clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(async () => {
-    const snapshot = data;
+/** Voert iets uit in de opslag. Is de verbinding verlopen, dan één keer opnieuw met een verse verbinding. */
+async function withStore<T>(name: string, mode: IDBTransactionMode, run: (store: IDBObjectStore, done: (value: T) => void) => void): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
     try {
       const db = await openDb();
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE, 'readwrite');
-        tx.objectStore(STORE).put(snapshot, KEY);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
+      return await new Promise<T>((resolve, reject) => {
+        const timer = window.setTimeout(() => reject(new Error('Opslag reageert niet')), OPEN_TIMEOUT * 3);
+        const tx = db.transaction(name, mode);
+        let value: T;
+        run(tx.objectStore(name), (v) => { value = v; });
+        tx.oncomplete = () => { window.clearTimeout(timer); resolve(value); };
+        tx.onerror = tx.onabort = () => { window.clearTimeout(timer); reject(tx.error); };
       });
-      // gelukt: oude reservekopie opruimen (die zou met foto's te groot worden)
-      try { localStorage.removeItem(DB_NAME); } catch { /* niet beschikbaar */ }
-      return;
-    } catch {
-      /* val terug op localStorage */
+    } catch (e) {
+      dbPromise = undefined;
+      if (attempt) throw e;
     }
-    try {
-      localStorage.setItem(DB_NAME, JSON.stringify(snapshot));
-    } catch {
-      /* vol of niet beschikbaar */
-    }
-  }, 150);
+  }
 }
 
-export async function loadData() {
-  const stored = await readStored();
-  if (stored && stored.version === 1) data = normalize(stored);
-  loaded = true;
+/** Fotovak: pad → data-URL, los van de projectgegevens. */
+export const getPhoto = (path: string): Promise<string | undefined> =>
+  withStore<string | undefined>(PHOTOS, 'readonly', (st, done) => { const r = st.get(path); r.onsuccess = () => done(r.result as string | undefined); }).catch(() => undefined);
+export const putPhoto = (path: string, dataUrl: string) => withStore<void>(PHOTOS, 'readwrite', (st) => { st.put(dataUrl, path); });
+export const deletePhoto = (path: string) => withStore<void>(PHOTOS, 'readwrite', (st) => { st.delete(path); }).catch(() => {});
+export const photoPaths = () => withStore<string[]>(PHOTOS, 'readonly', (st, done) => { const r = st.getAllKeys(); r.onsuccess = () => done(r.result.map(String)); });
+
+/* ---------- Laden en bewaren ---------- */
+
+/** Kenmerk van de laatst bewaarde versie. Is dat veranderd, dan schreef een ander venster ook iets. */
+const REV = 'rev';
+let lastRev: string | undefined;
+let unsaved = false;
+let overwrite = false;
+let saveTimer: number | undefined;
+const channel = typeof BroadcastChannel !== 'undefined' && typeof document !== 'undefined' ? new BroadcastChannel(DB_NAME) : undefined;
+
+function readReserve(): AppData | undefined {
+  try {
+    const raw = localStorage.getItem(DB_NAME);
+    const d = raw ? (JSON.parse(raw) as AppData) : undefined;
+    return d?.version === 1 ? normalize(d) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const readStored = () => withStore<{ stored?: AppData; rev?: string }>(STORE, 'readonly', (st, done) => {
+  const r = st.get(KEY);
+  const v = st.get(REV);
+  v.onsuccess = () => done({ stored: r.result as AppData | undefined, rev: v.result as string | undefined });
+});
+
+/** Schrijft de gegevens weg. Heeft een ander venster intussen ook iets bewaard, dan worden ze samengevoegd. */
+function writeStored(snapshot: AppData, force: boolean) {
+  const rev = uid();
+  return withStore<AppData>(STORE, 'readwrite', (st, done) => {
+    const put = (d: AppData) => { st.put(d, KEY); st.put(rev, REV); done(d); };
+    const cur = st.get(REV);
+    cur.onsuccess = () => {
+      if (force || cur.result === undefined || cur.result === lastRev) { put(snapshot); return; }
+      const other = st.get(KEY);
+      other.onsuccess = () => put(other.result ? mergeData(snapshot, normalize(other.result as AppData)) : snapshot);
+    };
+  }).then((written) => { lastRev = rev; return written; });
+}
+
+function scheduleSave() {
+  if (loadState !== 'klaar') return; // nooit schrijven voordat vaststaat wat er al stond
+  unsaved = true;
+  window.clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => void save(), 150);
+}
+
+async function save() {
+  window.clearTimeout(saveTimer);
+  if (!unsaved) return;
+  unsaved = false;
+  const snapshot = data;
+  const force = overwrite;
+  overwrite = false;
+  try {
+    const written = await writeStored(snapshot, force);
+    if (written !== snapshot) { data = mergeData(data, written); emit(); }
+    // gelukt: reservekopie opruimen, tenzij daar al iets nieuwers in staat
+    if (!unsaved) try { localStorage.removeItem(DB_NAME); } catch { /* niet beschikbaar */ }
+    channel?.postMessage(force ? 'opnieuw' : 'bewaard');
+  } catch {
+    if (!saveReserve()) toast('Bewaren lukte niet. Is de opslag van je telefoon vol?');
+  }
+}
+
+/** Reservekopie in localStorage: dat gaat direct, ook als de app op het punt staat te sluiten. Bij het openen wordt hij samengevoegd. */
+function saveReserve(): boolean {
+  try {
+    localStorage.setItem(DB_NAME, JSON.stringify(data));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** De app gaat naar de achtergrond of sluit: nu meteen bewaren. */
+export function saveNow() {
+  if (!unsaved) return;
+  saveReserve();
+  void save();
+}
+
+/** Een ander venster bewaarde iets: overnemen. */
+channel?.addEventListener('message', async (e: MessageEvent) => {
+  if (loadState !== 'klaar') return;
+  if (e.data === 'opnieuw') { location.reload(); return; }
+  try {
+    const { stored, rev } = await readStored();
+    if (!stored) return;
+    const other = normalize(stored);
+    const merged = mergeData(data, other);
+    if (canonical(toShared(merged)) !== canonical(toShared(data))) { data = merged; emit(); }
+    if (canonical(toShared(merged)) === canonical(toShared(other))) lastRev = rev; else scheduleSave();
+  } catch { /* komt bij de volgende keer bewaren goed */ }
+});
+
+/**
+ * Leest wat er bewaard is. Lukt dat niet, dan proberen we het een paar keer opnieuw en geven we het anders op,
+ * zonder iets te overschrijven: een leeg huis tonen zou het echte huis kunnen wissen.
+ */
+export async function loadData(): Promise<boolean> {
+  const reserve = readReserve();
+  if (typeof indexedDB === 'undefined') {
+    if (reserve) data = reserve;
+  } else {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const { stored, rev } = await readStored();
+        const main = stored?.version === 1 ? normalize(stored) : undefined;
+        lastRev = rev;
+        data = main && reserve ? mergeData(reserve, main) : main ?? reserve ?? data;
+        break;
+      } catch {
+        if (attempt === 2) { loadState = 'fout'; emit(); return false; }
+        await new Promise((r) => window.setTimeout(r, 200 * 3 ** attempt));
+      }
+    }
+  }
+  loadState = 'klaar';
   emit();
+  if (reserve) scheduleSave();
   // vraag de browser de opslag niet op te ruimen
   try {
     await navigator.storage?.persist?.();
   } catch {
     /* niet ondersteund */
   }
+  return true;
 }
 
 function normalize(d: AppData): AppData {
@@ -145,7 +227,7 @@ function normalize(d: AppData): AppData {
   for (const [id, p] of Object.entries(d.projects ?? {})) {
     projects[id] = { ...p, deps: p.deps ?? [], quotes: p.quotes ?? [], steps: p.steps ?? [], notes: p.notes ?? '', variants: p.variants ?? [], photos: p.photos ?? [] };
   }
-  return { version: 1, projects, goalId: d.goalId, goalAt: d.goalAt, rooms: d.rooms ?? [], lastUnlock: d.lastUnlock, ideas: d.ideas ?? [], tombstones: d.tombstones ?? {}, budgets: d.budgets, budgetsAt: d.budgetsAt };
+  return { version: 1, projects, goalId: d.goalId, goalAt: d.goalAt, rooms: d.rooms ?? [], roomsAt: d.roomsAt, lastUnlock: d.lastUnlock, ideas: d.ideas ?? [], tombstones: d.tombstones ?? {}, budgets: d.budgets, budgetsAt: d.budgetsAt };
 }
 
 function emit() {
@@ -203,8 +285,8 @@ export function useData() {
   return d;
 }
 
-export function useLoaded() {
-  return useSyncExternalStore(subscribe, () => loaded);
+export function useLoadState() {
+  return useSyncExternalStore(subscribe, () => loadState);
 }
 
 export function useDerived() {
@@ -232,13 +314,14 @@ export function createProject(input: ProjectInput): string {
   const now = clock();
   const base: Project = { quotes: [], steps: [], notes: '', variants: [], ...input, id, status: 'open', createdAt: now, updatedAt: now, ...(actor ? { updatedBy: actor } : {}) };
   const p: Project = { ...base, fieldTimes: stamp(Object.keys(base), undefined, now) };
-  commit({ ...data, projects: { ...data.projects, [id]: p }, rooms: addRoom(data.rooms, p.room) });
+  commit({ ...data, projects: { ...data.projects, [id]: p }, ...addRoom(p.room) });
   return id;
 }
 
-function addRoom(rooms: string[], room: string) {
-  if (!room || DEFAULT_ROOMS.includes(room) || rooms.includes(room)) return rooms;
-  return [...rooms, room];
+/** De lijst met eigen ruimtes, aangevuld met `room` als die nog niet bekend is. */
+function addRoom(room: string, rooms = data.rooms): Pick<AppData, 'rooms' | 'roomsAt'> {
+  if (!room || DEFAULT_ROOMS.includes(room) || rooms.includes(room)) return rooms === data.rooms ? { rooms, roomsAt: data.roomsAt } : { rooms, roomsAt: clock() };
+  return { rooms: [...rooms, room], roomsAt: clock() };
 }
 
 type Item = { id: string; at?: number };
@@ -273,15 +356,14 @@ function onlyChanges(cur: Project, patch: Partial<Project>, now: number): Partia
   return out as Partial<Project>;
 }
 
-export function updateProject(id: string, patch: Partial<Project>) {
+export function updateProject(id: string, patch: Partial<Project>, now = clock(), by = actor) {
   const cur = data.projects[id];
   if (!cur) return;
-  const now = clock();
   const changes = onlyChanges(cur, patch, now);
   if (!Object.keys(changes).length) return;
-  const full = actor ? { ...changes, updatedBy: actor } : changes;
-  const next = { ...cur, ...full, updatedAt: now, fieldTimes: stamp(Object.keys(full), cur.fieldTimes, now) };
-  commit({ ...data, projects: { ...data.projects, [id]: next }, rooms: addRoom(data.rooms, next.room) });
+  const full = by ? { ...changes, updatedBy: by } : changes;
+  const next = { ...cur, ...full, updatedAt: Math.max(now, cur.updatedAt ?? 0), fieldTimes: stamp(Object.keys(full), cur.fieldTimes, now) };
+  commit({ ...data, projects: { ...data.projects, [id]: next }, ...addRoom(next.room) });
 }
 
 /**
@@ -380,23 +462,35 @@ export function reopenProject(id: string) {
 export function setCompletionCost(id: string, cost: number | undefined) {
   const p = data.projects[id];
   if (!p) return;
-  if (isRecurring(p) && p.log?.length) {
-    const log = [...p.log];
-    log[log.length - 1] = { ...log[log.length - 1], cost };
+  if (isRecurring(p) && p.status === 'klaar' && p.log?.length) {
+    const last = Math.max(...p.log.map((e) => e.doneAt));
+    const log = p.log.map((e) => (e.doneAt === last ? { ...e, cost } : e));
     updateProject(id, { actualCost: cost, log });
   } else updateProject(id, { actualCost: cost });
 }
 
-/** Onderhoud dat weer aan de beurt is, gaat terug naar 'Kan nu' (stappen weer open). */
+/**
+ * Onderhoud dat weer aan de beurt is, gaat terug naar 'Kan nu' (stappen weer open).
+ * Dat telt vanaf de dag dat het aan de beurt was, niet vanaf nu: heeft de ander het intussen al gedaan,
+ * dan wint dat, ook als deze telefoon dat nog niet wist.
+ */
 export function reviveDue() {
   const now = clock();
   for (const p of Object.values(data.projects)) {
     if (!isRecurring(p) || p.status !== 'klaar' || !p.dueAt || p.dueAt > now) continue;
-    updateProject(p.id, {
+    const patch: Partial<Project> = {
       status: 'open', completedAt: undefined, completedBy: undefined, startedAt: undefined, actualCost: undefined,
       steps: p.steps.map((st) => ({ ...st, done: false })),
-    });
+    };
+    const known = [...Object.keys(patch).map((k) => p.fieldTimes?.[k] ?? p.updatedAt ?? 0), ...p.steps.map((st) => st.at ?? 0)];
+    updateProject(p.id, patch, Math.max(p.dueAt, ...known.map((t) => t + 1)), '');
   }
+}
+
+/** Onderhoud eerder doen dan gepland. */
+export function redoNow(id: string) {
+  updateProject(id, { dueAt: clock() });
+  reviveDue();
 }
 
 /** Na wijzigen: een afgerond project dat terugkerend wordt, krijgt een logboek en een volgende keer. */
@@ -453,20 +547,28 @@ export function moveStep(id: string, stepId: string, to: number) {
   updateProject(id, { steps });
 }
 
-/** Verwijdert een stap. Geeft een functie terug om hem op dezelfde plek terug te zetten. */
-export function removeStep(id: string, stepId: string): () => void {
+/**
+ * Haalt een stap, offerte, variant of foto weg. Geeft een functie terug om hem op dezelfde plek
+ * terug te zetten; was het de gekozen offerte of variant, dan is hij daarna weer gekozen.
+ */
+function removeItem(id: string, key: 'steps' | 'quotes' | 'variants' | 'photos', itemId: string, chosenKey?: 'chosenQuoteId' | 'chosenVariantId'): () => void {
+  const list = (p?: Project) => (p?.[key] ?? []) as Item[];
   const p = data.projects[id];
-  const index = p.steps.findIndex((s) => s.id === stepId);
-  const step = p.steps[index];
-  updateProject(id, { steps: p.steps.filter((s) => s.id !== stepId) });
+  const index = list(p).findIndex((x) => x.id === itemId);
+  const item = list(p)[index];
+  if (!item) return () => {};
+  const wasChosen = !!chosenKey && p[chosenKey] === itemId;
+  updateProject(id, { [key]: list(p).filter((x) => x.id !== itemId), ...(wasChosen ? { [chosenKey]: undefined } : {}) });
   return () => {
     const cur = data.projects[id];
-    if (!step || !cur || cur.steps.some((s) => s.id === stepId)) return;
-    const steps = [...cur.steps];
-    steps.splice(Math.min(index, steps.length), 0, step);
-    updateProject(id, { steps });
+    if (!cur || list(cur).some((x) => x.id === itemId)) return;
+    const next = [...list(cur)];
+    next.splice(Math.min(index, next.length), 0, item);
+    updateProject(id, { [key]: next, ...(wasChosen && !cur[chosenKey] ? { [chosenKey]: itemId } : {}) });
   };
 }
+
+export const removeStep = (id: string, stepId: string) => removeItem(id, 'steps', stepId);
 
 export function addQuote(id: string, party: string, amount: number) {
   const p = data.projects[id];
@@ -474,10 +576,7 @@ export function addQuote(id: string, party: string, amount: number) {
   updateProject(id, { quotes: [...p.quotes, q] });
 }
 
-export function removeQuote(id: string, quoteId: string) {
-  const p = data.projects[id];
-  updateProject(id, { quotes: p.quotes.filter((q) => q.id !== quoteId), ...(p.chosenQuoteId === quoteId ? { chosenQuoteId: undefined } : {}) });
-}
+export const removeQuote = (id: string, quoteId: string) => removeItem(id, 'quotes', quoteId, 'chosenQuoteId');
 
 export function updateQuote(id: string, quoteId: string, patch: Partial<Quote>) {
   const p = data.projects[id];
@@ -505,11 +604,7 @@ export function updateProjectPhoto(id: string, photoId: string, patch: Partial<P
   updateProject(id, { photos: (p.photos ?? []).map((x) => (x.id === photoId ? { ...x, ...patch } : x)) });
 }
 
-export function removeProjectPhoto(id: string, photoId: string) {
-  const p = data.projects[id];
-  if (!p) return;
-  updateProject(id, { photos: (p.photos ?? []).filter((x) => x.id !== photoId) });
-}
+export const removeProjectPhoto = (id: string, photoId: string) => removeItem(id, 'photos', photoId);
 
 /* ---------- Varianten ---------- */
 
@@ -526,14 +621,7 @@ export function updateVariant(id: string, variantId: string, patch: Partial<Vari
   updateProject(id, { variants: p.variants.map((v) => (v.id === variantId ? { ...v, ...patch } : v)) });
 }
 
-export function removeVariant(id: string, variantId: string) {
-  const p = data.projects[id];
-  if (!p) return;
-  updateProject(id, {
-    variants: p.variants.filter((v) => v.id !== variantId),
-    chosenVariantId: p.chosenVariantId === variantId ? undefined : p.chosenVariantId,
-  });
-}
+export const removeVariant = (id: string, variantId: string) => removeItem(id, 'variants', variantId, 'chosenVariantId');
 
 export function chooseVariant(id: string, variantId: string | undefined) {
   updateProject(id, { chosenVariantId: variantId });
@@ -674,7 +762,7 @@ export function replaceAll(next: AppData): () => void {
   }
   const ideas = n.ideas.map((i) => ({ ...i, at: now }));
   for (const i of ideas) delete tombstones[i.id];
-  commit({ ...n, projects, ideas, tombstones, goalAt: now, budgetsAt: now });
+  commit({ ...n, projects, ideas, tombstones, goalAt: now, budgetsAt: now, roomsAt: now });
   return () => {
     const later = Object.fromEntries(Object.entries(data.projects).filter(([id]) => !projects[id]));
     const laterIdeas = data.ideas.filter((i) => !ideas.some((x) => x.id === i.id) && !before.ideas.some((x) => x.id === i.id));
@@ -689,7 +777,7 @@ export function renameRoom(from: string, to: string) {
   const name = to.trim();
   if (!name || name === from) return;
   for (const p of Object.values(data.projects)) if ((p.room || '') === from) updateProject(p.id, { room: name });
-  commit({ ...data, rooms: addRoom(data.rooms.filter((r) => r !== from), name) });
+  commit({ ...data, ...addRoom(name, data.rooms.filter((r) => r !== from)) });
 }
 
 /* ---------- Budget ---------- */
@@ -704,6 +792,7 @@ export function setBudget(year: number, amount: number | undefined) {
 
 /** Wist alleen deze telefoon, zonder dat het als verwijderen naar de ander gaat (bij koppelen). */
 export function resetLocal() {
+  overwrite = true;
   commit(emptyData());
 }
 
@@ -711,30 +800,19 @@ export function resetLocal() {
  * Back-up terugzetten terwijl jullie samen gebruiken: alleen aanvullen wat ontbreekt,
  * zodat nieuwer werk (ook van de ander) blijft staan. Geeft het aantal teruggezette projecten.
  */
-export function restoreBackup(text: string): number | undefined {
-  try {
-    const parsed = JSON.parse(text) as AppData;
-    if (parsed.version !== 1 || typeof parsed.projects !== 'object') return undefined;
-    const backup = normalize(parsed);
-    const missing = Object.values(backup.projects).filter((p) => !data.projects[p.id]);
-    const ideas = backup.ideas.filter((i) => !data.ideas.some((x) => x.id === i.id));
-    if (missing.length) restoreProjects(missing);
-    if (ideas.length) restoreIdeas(ideas);
-    return missing.length;
-  } catch {
-    return undefined;
-  }
+export function restoreBackup(backup: AppData): number {
+  const missing = Object.values(backup.projects).filter((p) => !data.projects[p.id]);
+  const ideas = backup.ideas.filter((i) => !data.ideas.some((x) => x.id === i.id));
+  if (missing.length) restoreProjects(missing);
+  if (ideas.length) restoreIdeas(ideas);
+  return missing.length;
 }
 
-export function exportJson(): string {
-  return JSON.stringify(data, null, 2);
-}
-
-/** Leest een back-upbestand, zonder er al iets mee te doen. */
-export function readBackup(text: string): AppData | undefined {
+/** Leest een back-upbestand, zonder er al iets mee te doen. In oudere back-ups staan geen losse foto's. */
+export function readBackup(text: string): { data: AppData; photos: Record<string, string> } | undefined {
   try {
-    const parsed = JSON.parse(text) as AppData;
-    return parsed.version === 1 && parsed.projects && typeof parsed.projects === 'object' ? normalize(parsed) : undefined;
+    const parsed = JSON.parse(text) as AppData & { photos?: Record<string, string> };
+    return parsed.version === 1 && parsed.projects && typeof parsed.projects === 'object' ? { data: normalize(parsed), photos: parsed.photos ?? {} } : undefined;
   } catch {
     return undefined;
   }

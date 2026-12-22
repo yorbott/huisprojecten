@@ -1,22 +1,47 @@
-import { Fragment, useEffect, useRef, useState, type TouchEvent } from 'react';
-import { chosenVariant, dueText, estimate, formatEuro, formatRange, isRecurring, nameWithRoom, pointsFor, pointsRange, repeatLabel, roomOf, whoLabel } from '../logic';
+import { Fragment, useEffect, useRef, useState, type ReactNode, type TouchEvent } from 'react';
+import { chosenVariant, dueText, estimate, formatEuro, formatRange, isRecurring, nameWithRoom, pointsFor, pointsRange, repeatLabel, roomOf, waitingFor, whoLabel } from '../logic';
 import {
-  addQuote, chooseAlternative, reviveDue, chooseVariant, deleteProject, removeQuote, reopenProject, setGoal, startProject, updateProject, useData, useDerived,
+  addQuote, chooseAlternative, chooseVariant, deleteProject, redoNow, reopenProject, setCompletionCost, setGoal, startProject, updateProject, useData, useDerived,
 } from '../store';
 import { ActionSheet, formatDate, Icon, parseEuro, ProjectIcon, STATE_CHIP, STATE_LABEL, SwipeRow, toast, useClosing, useDraft } from '../ui';
 import type { Nav } from '../App';
 import { letter, VariantsSection } from './Variants';
 import { useExperimental } from '../flags';
 import { useSyncConfig } from '../sync';
-import { QuoteSheet, validityText } from './Quote';
+import { useLayer } from '../back';
+import { deleteQuote, QuoteSheet, validityText } from './Quote';
 import { PhotosSection } from './Photos';
 import { StepsSection } from './Steps';
+
+/** Balk bovenin die blijft staan. Zodra de grote titel uit beeld is, staat de naam in de balk. */
+function DetailBar({ title, onBack, children }: { title: string; onBack: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [small, setSmall] = useState(false);
+  useEffect(() => {
+    const bar = ref.current!;
+    const screen = bar.closest<HTMLElement>('.screen')!;
+    const onScroll = () => {
+      const h1 = screen.querySelector('.detail-title');
+      setSmall(!!h1 && h1.getBoundingClientRect().bottom < bar.getBoundingClientRect().bottom);
+    };
+    screen.addEventListener('scroll', onScroll, { passive: true });
+    return () => screen.removeEventListener('scroll', onScroll);
+  }, []);
+  return (
+    <div ref={ref} className={`navbar stay${small ? ' small' : ''}`}>
+      <button className="nav-btn" onClick={onBack}><Icon name="chevronLeft" size={22} stroke={2.4} />Terug</button>
+      <span className="nav-title" aria-hidden="true">{title}</span>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>{children}</span>
+    </div>
+  );
+}
 
 export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: Nav; onBack: () => void; depth?: number }) {
   const data = useData();
   const d = useDerived();
   const p = data.projects[id];
   const { leaving, close } = useClosing(onBack, 230);
+  useLayer(!leaving, close);
   const exp = useExperimental();
   const [menu, setMenu] = useState(false);
   const [openQuote, setOpenQuote] = useState<string>();
@@ -50,10 +75,9 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
   const claim = () => { if (altGroup && !altChosen) chooseAlternative(id, id); };
   const start = () => { claim(); startProject(id); if (altGroup && !altChosen) toast('Gestart; de andere keuze valt af'); };
   const waitingOn = p.deps.filter((x) => data.projects[x.id]);
-  const blockers = waitingOn.filter((x) => x.kind === 'hard' && data.projects[x.id].status !== 'klaar' && !d.alt.dead.has(x.id)
-    && !waitingOn.some((y) => y.kind === 'hard' && y.id !== x.id && d.alt.rootOf[y.id] === d.alt.rootOf[x.id] && data.projects[y.id].status === 'klaar'));
+  const blockers = waitingFor(p, data.projects, d); // in groepjes: van elk groepje moet er één klaar zijn
   const deadDeps = waitingOn.filter((x) => x.kind === 'hard' && d.alt.dead.has(x.id));
-  const otherDeps = waitingOn.filter((x) => !blockers.includes(x));
+  const otherDeps = waitingOn.filter((x) => !blockers.some((g) => g.includes(x.id)));
   const dependents = d.dependents[id];
   const isGoal = data.goalId === id;
   const showActual = state === 'bezig' || state === 'klaar';
@@ -100,14 +124,14 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
           <div className="list">
             <div className="form-row">
               <span className="label" style={{ display: 'flex', flexDirection: 'column' }}>Schatting{fromVariant && <span className="row-sub">volgens variant {letter(p.variants.indexOf(fromVariant))}</span>}</span>
-              {est ? <span style={{ fontSize: 16, fontWeight: 600 }}>{formatRange(est)}</span> : <button className="link-btn" style={{ fontSize: 15 }} onClick={() => nav.openEdit(id)}>Toevoegen</button>}
+              {est ? <span style={{ fontSize: 16, fontWeight: 600 }}>{formatRange(est)}</span> : <button className="link-btn" style={{ fontSize: 15 }} onClick={() => nav.openEdit(id, true)}>Toevoegen</button>}
             </div>
             {p.quotes.map((q) => {
               const isChosen = p.chosenQuoteId === q.id;
               const valid = validityText(q.validUntil);
               const sub = [isChosen ? 'Gekozen' : '', valid && (valid.warn || !isChosen) ? valid.text : ''].filter(Boolean).join(' · ');
               return (
-                <SwipeRow key={q.id} className="form-row" actions={[{ label: 'Verwijder', onClick: () => removeQuote(id, q.id) }]}>
+                <SwipeRow key={q.id} className="form-row" actions={[{ label: 'Verwijder', onClick: () => deleteQuote(id, q.id) }]}>
                   <button className="quote-row" onClick={() => setOpenQuote(q.id)}>
                     <span className="label" style={{ display: 'flex', flexDirection: 'column' }}>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>{isChosen && <span style={{ color: 'var(--green)', display: 'flex' }}><Icon name="check" size={15} stroke={3} /></span>}{q.party || 'Offerte'}{q.photo && <span style={{ color: 'var(--text-3)', display: 'flex' }}><Icon name="camera" size={13} /></span>}</span>
@@ -141,7 +165,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
                   inputMode="numeric" placeholder="Optioneel"
                   defaultValue={p.actualCost != null ? formatEuro(p.actualCost) : ''}
                   key={p.actualCost ?? 'leeg'}
-                  onBlur={(e) => updateProject(id, { actualCost: parseEuro(e.target.value) })}
+                  onBlur={(e) => setCompletionCost(id, parseEuro(e.target.value))}
                 />
               </div>
             )}
@@ -165,13 +189,10 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
 
   return (
     <div className={`screen pushed${leaving ? ' leaving' : ''}`} style={{ zIndex: 20 + depth }} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
-      <div className="navbar">
-        <button className="nav-btn" onClick={close}><Icon name="chevronLeft" size={22} stroke={2.4} />Terug</button>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <button className="nav-btn" onClick={() => nav.openEdit(id)}>Wijzig</button>
-          <button className="icon-btn plain" aria-label="Meer opties" onClick={() => setMenu(true)}><Icon name="more" size={20} /></button>
-        </span>
-      </div>
+      <DetailBar title={p.title} onBack={close}>
+        <button className="nav-btn" onClick={() => nav.openEdit(id)}>Wijzig</button>
+        <button className="icon-btn plain" aria-label="Meer opties" onClick={() => setMenu(true)}><Icon name="more" size={20} /></button>
+      </DetailBar>
 
       <div className="stack">
         <div className="stack" style={{ gap: 8 }}>
@@ -194,8 +215,12 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
         {state === 'bezig' && <button className="btn green" onClick={() => nav.complete(id)}><Icon name="check" size={20} stroke={2.8} />Afronden</button>}
         {state === 'op_slot' && (
           <div className="card status-card wait">
-            <div className="status-title"><Icon name="lock" size={16} stroke={2.4} />Kan pas beginnen als dit klaar is</div>
-            <div>{blockers.map((x) => depRow(x.id, STATE_LABEL[d.state[x.id]]))}</div>
+            <div className="status-title"><Icon name="lock" size={16} stroke={2.4} />{blockers.length === 1 && blockers[0].length > 1 ? 'Kan beginnen als één hiervan klaar is' : 'Kan pas beginnen als dit klaar is'}</div>
+            <div className="alt-card">{blockers.map((g) => (
+              <Fragment key={g[0]}>{g.map((x, i) => (
+                <Fragment key={x}>{i > 0 && <div className="alt-or"><span className="or-pill">OF</span></div>}{depRow(x, STATE_LABEL[d.state[x]])}</Fragment>
+              ))}</Fragment>
+            ))}</div>
           </div>
         )}
         {state === 'afgevallen' && (
@@ -311,7 +336,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
           actions={[
             ...(exp ? [{ label: altGroup ? 'Nog een alternatief toevoegen' : 'Alternatief toevoegen', onClick: () => nav.openNew({ alternativeOf: id, room: p.room, deps: p.deps }) }] : []),
             ...(isGoal ? [{ label: 'Niet meer als doel', onClick: () => setGoal(undefined) }] : state !== 'afgevallen' && state !== 'klaar' && !isRecurring(p) ? [{ label: 'Instellen als doel', onClick: () => setGoal(id) }] : []),
-            ...(state === 'klaar' && isRecurring(p) ? [{ label: 'Nu al opnieuw doen', onClick: () => { updateProject(id, { dueAt: Date.now() - 1 }); reviveDue(); } }] : []),
+            ...(state === 'klaar' && isRecurring(p) ? [{ label: 'Nu al opnieuw doen', onClick: () => redoNow(id) }] : []),
             ...(state === 'klaar' ? [{ label: 'Markeer als niet klaar', onClick: () => reopenProject(id) }] : []),
             { label: 'Verwijderen', destructive: true, onClick: () => { const undo = deleteProject(id); toast(`${p.title} verwijderd`, { label: 'Herstel', onClick: undo }); } },
           ]}

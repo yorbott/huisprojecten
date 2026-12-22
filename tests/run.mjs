@@ -3,7 +3,10 @@ import * as esbuild from 'esbuild';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+
+if (!existsSync('src/icons.ts')) execFileSync(process.execPath, ['scripts/gen-icons.mjs']);
 
 const out = await mkdtemp(join(tmpdir(), 'huisprojecten-test-'));
 const specs = (await readdir('tests')).filter((f) => f.endsWith('.spec.ts'));

@@ -10,7 +10,11 @@ const SKIP = new Set(['id', 'fieldTimes', 'updatedAt', 'removed']);
 /** Lijstjes die per stuk worden samengevoegd, zodat twee mensen tegelijk verschillende stappen kunnen afvinken. */
 export const LIST_KEYS = ['steps', 'quotes', 'variants', 'photos', 'log'] as const;
 const LISTS = new Set<string>(LIST_KEYS);
-const timeOf = (p: Project, field: string) => p.fieldTimes?.[field] ?? p.updatedAt ?? 0;
+/**
+ * Wanneer een veld voor het laatst veranderde. Staat er geen tijd bij, dan is het sinds het aanmaken niet
+ * aangeraakt (en wint dus elke wijziging van de ander). Oude gegevens zonder tijden: die van het hele project.
+ */
+const timeOf = (p: Project, field: string) => p.fieldTimes?.[field] ?? (p.fieldTimes ? p.createdAt : p.updatedAt) ?? 0;
 
 type Item = { id: string; at?: number };
 
@@ -88,6 +92,8 @@ export function mergeData(local: AppData, remote: AppData | undefined): AppData 
 
   const remoteGoalNewer = (remote.goalAt ?? 0) > (local.goalAt ?? 0);
   const goalId = remoteGoalNewer ? remote.goalId : local.goalId;
+  const roomsLocal = local.roomsAt ?? 0;
+  const roomsRemote = remote.roomsAt ?? 0;
   const remoteBudgetNewer = (remote.budgetsAt ?? 0) > (local.budgetsAt ?? 0);
 
   return {
@@ -95,7 +101,9 @@ export function mergeData(local: AppData, remote: AppData | undefined): AppData 
     projects,
     goalId: goalId && projects[goalId] ? goalId : undefined,
     goalAt: Math.max(local.goalAt ?? 0, remote.goalAt ?? 0) || undefined,
-    rooms: [...new Set([...(local.rooms ?? []), ...(remote.rooms ?? [])])],
+    // de nieuwste lijst wint, anders komt een hernoemde ruimte onder zijn oude naam terug
+    rooms: roomsLocal === roomsRemote ? [...new Set([...(local.rooms ?? []), ...(remote.rooms ?? [])])] : (roomsLocal > roomsRemote ? local.rooms : remote.rooms) ?? [],
+    roomsAt: Math.max(roomsLocal, roomsRemote) || undefined,
     ideas,
     tombstones,
     budgets: remoteBudgetNewer ? remote.budgets : local.budgets,

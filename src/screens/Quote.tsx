@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react';
 import { formatEuro } from '../logic';
 import { chooseQuote, removeQuote, updateQuote, useData } from '../store';
+import { useLayer } from '../back';
 import { Icon, parseEuro, Sheet, toast } from '../ui';
-import { Photo, shrink } from './Variants';
+import { addPhoto, Photo } from './Variants';
 
 /** Telefoonnummer of e-mail als link om meteen te bellen of te mailen. */
 function contactHref(c: string): string | undefined {
@@ -24,11 +25,14 @@ export function validityText(validUntil?: string): { text: string; warn: boolean
   return { text: `Geldig tot ${date}`, warn: false };
 }
 
+export const deleteQuote = (projectId: string, quoteId: string) => toast('Offerte verwijderd', { label: 'Herstel', onClick: removeQuote(projectId, quoteId) });
+
 export function QuoteSheet({ projectId, quoteId, onClose }: { projectId: string; quoteId: string; onClose: () => void }) {
   const p = useData().projects[projectId];
   const q = p?.quotes.find((x) => x.id === quoteId);
   const fileRef = useRef<HTMLInputElement>(null);
   const [viewing, setViewing] = useState(false);
+  useLayer(viewing, () => setViewing(false));
   if (!p || !q) return null;
   const set = (patch: Parameters<typeof updateQuote>[2]) => updateQuote(projectId, quoteId, patch);
   const chosen = p.chosenQuoteId === quoteId;
@@ -80,7 +84,7 @@ export function QuoteSheet({ projectId, quoteId, onClose }: { projectId: string;
                 const f = e.target.files?.[0];
                 e.target.value = '';
                 if (!f) return;
-                try { set({ photo: await shrink(f) }); } catch { toast('Deze foto kon niet worden geladen'); }
+                try { set({ photo: await addPhoto(f) }); } catch { toast('Deze foto kon niet worden geladen'); }
               }} />
             </div>
 
@@ -101,14 +105,14 @@ export function QuoteSheet({ projectId, quoteId, onClose }: { projectId: string;
                 <Icon name="check" size={20} stroke={2.8} />Kies deze offerte
               </button>
             )}
-            <button className="btn danger" onClick={() => { close(); window.setTimeout(() => removeQuote(projectId, quoteId), 260); }}>Verwijder offerte</button>
+            <button className="btn danger" onClick={() => { close(); window.setTimeout(() => deleteQuote(projectId, quoteId), 260); }}>Verwijder offerte</button>
           </div>
 
           {viewing && q.photo && (
             <div className="photo-viewer" onClick={() => setViewing(false)}>
               <Photo src={q.photo} />
               <div className="photo-viewer-bar" onClick={(e) => e.stopPropagation()}>
-                <button onClick={() => { set({ photo: undefined }); setViewing(false); }}>Verwijder</button>
+                <button onClick={() => { const { photo } = q; set({ photo: undefined }); setViewing(false); toast('Foto verwijderd', { label: 'Herstel', onClick: () => set({ photo }) }); }}>Verwijder</button>
                 <button style={{ fontWeight: 600 }} onClick={() => setViewing(false)}>Sluit</button>
               </div>
             </div>

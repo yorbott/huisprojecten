@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { bestScore, effortOf, estimate, formatRange, goalInfo, isForMe, isRecurring, nameWithRoom, pendingChoice, repeatLabel, roomOf, timeSlots, whoLabel, type Derived, type TimeSlot } from '../logic';
 import { dismissUnlock, getActor, replaceAll, useData, useDerived } from '../store';
-import { useSyncConfig } from '../sync';
+import { useSyncConfig, useSyncStatus } from '../sync';
 import { BudgetCard, BudgetSheet } from './Budget';
 import { sampleData } from '../sample';
 import type { AppData, Project } from '../types';
@@ -111,6 +111,7 @@ export function NuScreen({ nav }: { nav: Nav }) {
   const [slot, setSlot] = useSticky<TimeSlot | 'alles'>('nu-tijd', 'alles');
   const [budgetOpen, setBudgetOpen] = useState(false);
   const shared = useSyncConfig();
+  const syncProblem = useSyncStatus().attention;
   const me = shared?.name ?? '';
   const [mine, setMineState] = useState(() => { try { return localStorage.getItem(MINE_KEY) === '1'; } catch { return false; } });
   const setMine = (v: boolean) => { setMineState(v); try { localStorage.setItem(MINE_KEY, v ? '1' : '0'); } catch { /* niet beschikbaar */ } };
@@ -134,7 +135,7 @@ export function NuScreen({ nav }: { nav: Nav }) {
   return (
     <ScreenShell
       title="Nu"
-      left={<button className="icon-btn plain" aria-label="Instellingen" onClick={nav.openSettings}><Icon name="gear" size={19} /></button>}
+      left={<button className={`icon-btn plain${syncProblem ? ' alert' : ''}`} aria-label={syncProblem ? 'Instellingen, bijwerken lukt niet' : 'Instellingen'} onClick={nav.openSettings}><Icon name="gear" size={19} /></button>}
       right={<SearchAndNew nav={nav} />}
     >
       {budgetOpen && <BudgetSheet nav={nav} onClose={() => setBudgetOpen(false)} />}

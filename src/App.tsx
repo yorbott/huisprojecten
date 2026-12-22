@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { completeProject, removeIdea, useLoaded, type CompletionResult } from './store';
+import { completeProject, removeIdea, useLoadState, type CompletionResult } from './store';
 import { Icon, ToastHost } from './ui';
 import { NuScreen } from './screens/Nu';
 import { PlanScreen, RuimtesScreen } from './screens/Plan';
@@ -15,7 +15,8 @@ type Tab = 'nu' | 'plan' | 'ruimtes' | 'ideeen';
 export interface Nav {
   openProject: (id: string) => void;
   openNew: (prefill?: SheetPrefill) => void;
-  openEdit: (id: string) => void;
+  /** `estimate`: meteen naar de inschatting (moeite, impact, kosten) */
+  openEdit: (id: string, estimate?: boolean) => void;
   complete: (id: string) => void;
   openSettings: () => void;
   openLevel: () => void;
@@ -24,7 +25,7 @@ export interface Nav {
 
 type SheetState =
   | { kind: 'new'; prefill?: SheetPrefill }
-  | { kind: 'edit'; id: string }
+  | { kind: 'edit'; id: string; estimate?: boolean }
   | { kind: 'done'; id: string; result: CompletionResult }
   | { kind: 'settings' }
   | { kind: 'level' }
@@ -39,7 +40,8 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
 ];
 
 export function App() {
-  const loaded = useLoaded();
+  const loadState = useLoadState();
+  const loaded = loadState === 'klaar';
   const [tab, setTab] = useState<Tab>('nu');
   const [stack, setStack] = useState<string[]>([]);
   const [sheet, setSheet] = useState<SheetState>();
@@ -47,7 +49,7 @@ export function App() {
   const nav: Nav = {
     openProject: (id) => setStack((s) => (s[s.length - 1] === id ? s : [...s, id])),
     openNew: (prefill) => setSheet({ kind: 'new', prefill }),
-    openEdit: (id) => setSheet({ kind: 'edit', id }),
+    openEdit: (id, estimate) => setSheet({ kind: 'edit', id, estimate }),
     complete: (id) => setSheet({ kind: 'done', id, result: completeProject(id) }),
     openSettings: () => setSheet({ kind: 'settings' }),
     openLevel: () => setSheet({ kind: 'level' }),
@@ -62,6 +64,17 @@ export function App() {
     setSheet({ kind: 'pair', code });
   }, [loaded]);
 
+  if (loadState === 'fout') {
+    return (
+      <div className="app">
+        <div className="screen empty" style={{ justifyContent: 'center' }} role="alert">
+          <h2>Je huis kon niet worden geopend</h2>
+          <p>De opslag van je telefoon reageert even niet. Je projecten zijn niet weg. Probeer het opnieuw; helpt dat niet, sluit de app dan helemaal af en open hem weer.</p>
+          <button className="btn primary" style={{ marginTop: 8 }} onClick={() => location.reload()}>Probeer opnieuw</button>
+        </div>
+      </div>
+    );
+  }
   if (!loaded) return <div className="app" />;
 
   const top = stack[stack.length - 1];
@@ -94,7 +107,7 @@ export function App() {
       )}
 
       {sheet?.kind === 'new' && <ProjectSheet prefill={sheet.prefill} onClose={() => setSheet(undefined)} onCreated={(id) => { if (sheet.prefill?.ideaId) removeIdea(sheet.prefill.ideaId); nav.openProject(id); }} />}
-      {sheet?.kind === 'edit' && <ProjectSheet editId={sheet.id} onClose={() => setSheet(undefined)} />}
+      {sheet?.kind === 'edit' && <ProjectSheet editId={sheet.id} toEstimate={sheet.estimate} onClose={() => setSheet(undefined)} />}
       {sheet?.kind === 'done' && <CompletionSheet id={sheet.id} result={sheet.result} nav={nav} onClose={() => setSheet(undefined)} />}
       {sheet?.kind === 'settings' && <SettingsSheet onClose={() => setSheet(undefined)} />}
       {sheet?.kind === 'level' && <LevelSheet onClose={() => setSheet(undefined)} />}

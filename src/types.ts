@@ -139,6 +139,8 @@ export interface AppData {
   projects: Record<string, Project>;
   goalId?: string;
   rooms: string[];
+  /** wanneer de lijst met eigen ruimtes voor het laatst veranderde */
+  roomsAt?: number;
   lastUnlock?: UnlockNotice;
   ideas: Idea[];
   /** verwijderde projecten en ideeën (id → tijdstip), zodat ze niet terugkomen na samenvoegen */
