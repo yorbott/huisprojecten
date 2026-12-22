@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { addIdea, removeIdea, updateIdea, useData } from '../store';
 import type { Idea } from '../types';
-import { formatDate, Icon, ScreenShell, Sheet, SwipeRow, toast, useDraft } from '../ui';
+import { formatDate, Icon, ScreenShell, Sheet, SwipeRow, toast, useDraft, useQuickAdd } from '../ui';
 import type { Nav } from '../App';
 
 const deleteIdea = (id: string) => toast('Idee verwijderd', { label: 'Herstel', onClick: removeIdea(id) });
@@ -31,22 +31,15 @@ function IdeaSheet({ idea, onProject, onClose }: { idea: Idea; onProject: (text:
 
 export function IdeeenScreen({ nav }: { nav: Nav }) {
   const data = useData();
-  const [text, setText] = useState('');
+  const { value: text, add, field } = useQuickAdd(addIdea);
   const [openId, setOpenId] = useState<string>();
   const open = data.ideas.find((i) => i.id === openId);
-
-  const submit = () => {
-    const t = text.trim();
-    if (!t) return;
-    addIdea(t);
-    setText('');
-  };
 
   return (
     <ScreenShell title="Ideeën" subtitle="Snel vastleggen, later uitwerken">
 
-      <form className="idea-input" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-        <input className="text-input" placeholder="Nieuw idee…" value={text} onChange={(e) => setText(e.target.value)} enterKeyHint="done" aria-label="Nieuw idee" />
+      <form className="idea-input" onSubmit={(e) => { e.preventDefault(); add(); }}>
+        <input className="text-input" placeholder="Nieuw idee…" {...field} enterKeyHint="done" aria-label="Nieuw idee" />
         <button type="submit" className="icon-btn filled" aria-label="Idee bewaren" disabled={!text.trim()} style={{ opacity: text.trim() ? 1 : 0.35 }}>
           <Icon name="plus" size={18} stroke={2.5} />
         </button>

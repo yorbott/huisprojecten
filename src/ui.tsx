@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent as ReactFocusEvent, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react';
 import { useLayer } from './back';
 import type { Project, ProjectState } from './types';
 import { ICON_SVG } from './icons';
@@ -145,6 +145,39 @@ export function useDraft(value: string, save: (text: string) => void, delay = 40
     },
     onFocus: () => { ref.current.focus = true; },
     onBlur: () => { ref.current.focus = false; flush(); window.setTimeout(adopt); },
+  };
+}
+
+/**
+ * Veld waarmee je iets aan een lijst toevoegt (een stap, een idee). Wat je typt komt er altijd in: met enter,
+ * maar ook als je ernaast tikt, naar een ander scherm gaat of de app sluit. Zo raakt er niets kwijt.
+ */
+export function useQuickAdd(save: (text: string) => void) {
+  const [value, setValue] = useState('');
+  const ref = useRef({ text: '', timer: 0, save });
+  ref.current.save = save;
+  const type = (text: string) => { ref.current.text = text; setValue(text); };
+  const add = () => {
+    const r = ref.current;
+    window.clearTimeout(r.timer);
+    const text = r.text.trim();
+    type('');
+    if (text) r.save(text);
+  };
+  useEffect(() => add, []);
+  return {
+    value,
+    add,
+    field: {
+      value,
+      onChange: (e: { target: { value: string } }) => type(e.target.value),
+      onFocus: () => window.clearTimeout(ref.current.timer),
+      onBlur: (e: ReactFocusEvent) => {
+        // tikte je op iets eronder, dan mag dat niet wegschuiven onder je vinger: eerst de tik, dan de nieuwe regel
+        if (e.nativeEvent.isTrusted) ref.current.timer = window.setTimeout(add, 150);
+        else add(); // de app gaat naar de achtergrond (zie main.tsx): nu meteen
+      },
+    },
   };
 }
 
