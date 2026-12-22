@@ -1,18 +1,35 @@
 import { useState } from 'react';
-import { bestScore, estimate, formatRange, isForMe, isRecurring, nameWithRoom, repeatLabel, roomOf, whoLabel, type Derived } from '../logic';
+import { bestScore, effortOf, estimate, formatRange, goalInfo, isForMe, isRecurring, nameWithRoom, pendingChoice, repeatLabel, roomOf, timeSlots, whoLabel, type Derived, type TimeSlot } from '../logic';
 import { dismissUnlock, getActor, replaceAll, useData, useDerived } from '../store';
 import { useSyncConfig } from '../sync';
 import { BudgetCard, BudgetSheet } from './Budget';
 import { sampleData } from '../sample';
-import type { Project } from '../types';
-import { Icon, ProjectIcon, ScreenShell } from '../ui';
+import type { AppData, Project } from '../types';
+import { EFFORT_SHORT, Icon, ProjectIcon, ScreenShell, toast, useSticky } from '../ui';
+import { SearchAndNew } from './Search';
+import { NextStep } from './Steps';
 import type { Nav } from '../App';
 
-/** Eén rustige kaart: titel, één regel uitleg, hooguit één label. */
+/** Het ene label op een kaart: wat je moet weten voordat je dit project kiest. */
+function cardHint(p: Project, d: Derived, data: AppData, nextOnRoute?: boolean): { tone: 'blue' | 'orange' | 'grey'; icon: string; text: string } | undefined {
+  if (isRecurring(p)) return { tone: 'orange', icon: 'repeat', text: `Onderhoud · ${repeatLabel(p.repeatMonths)}` };
+  const name = (id: string) => { const x = data.projects[id]; return x.room === p.room ? x.title : nameWithRoom(x); };
+  const root = d.alt.rootOf[p.id];
+  const others = d.alt.chosen[root] ? undefined : d.alt.members[root]?.filter((m) => m !== p.id);
+  if (others?.length) return { tone: 'orange', icon: 'tree', text: `Nog kiezen: dit of ${others.map(name).join(' of ')}` };
+  if (nextOnRoute) return { tone: 'blue', icon: 'flag', text: 'Volgende stap naar je doel' };
+  const first = p.deps.filter((x) => x.kind === 'soft' && data.projects[x.id] && data.projects[x.id].status !== 'klaar' && d.state[x.id] !== 'afgevallen');
+  if (first.length) return { tone: 'grey', icon: 'clock', text: `Liefst na ${first.map((x) => name(x.id)).join(' en ')}` };
+  const n = d.unlocks[p.id].length;
+  if (n) return { tone: 'orange', icon: 'unlock', text: `Maakt ${n} ${n === 1 ? 'project' : 'projecten'} vrij` };
+  return undefined;
+}
+
+/** Eén rustige kaart: titel, één regel uitleg (ruimte, wie, tijd, kosten), hooguit één label. */
 export function ProjectCard({ p, d, nav, nextOnRoute }: { p: Project; d: Derived; nav: Nav; nextOnRoute?: boolean }) {
-  const est = estimate(p);
-  const unlocks = d.unlocks[p.id].length;
-  const sub = [p.room, whoLabel(p.who, getActor()), formatRange(est)].filter(Boolean).join(' · ');
+  const hint = cardHint(p, d, useData(), nextOnRoute);
+  const effort = pendingChoice(p) ? undefined : effortOf(p); // hangt nog af van de variant die je kiest
+  const sub = [p.room, whoLabel(p.who, getActor()), effort ? EFFORT_SHORT[effort] : '', formatRange(estimate(p))].filter(Boolean).join(' · ');
   return (
     <button className="card project-card tappable" onClick={() => nav.openProject(p.id)}>
       <div className="title-row">
@@ -23,14 +40,41 @@ export function ProjectCard({ p, d, nav, nextOnRoute }: { p: Project; d: Derived
         </span>
         <span className="chev"><Icon name="chevronRight" size={16} stroke={2.5} /></span>
       </div>
-      {isRecurring(p) ? (
-        <span className="hint orange"><Icon name="repeat" size={13} stroke={2.4} />Onderhoud · {repeatLabel(p.repeatMonths)}</span>
-      ) : nextOnRoute ? (
-        <span className="hint blue"><Icon name="flag" size={13} stroke={2.4} />Volgende stap naar je doel</span>
-      ) : unlocks > 0 ? (
-        <span className="hint orange"><Icon name="unlock" size={13} stroke={2.4} />Maakt {unlocks} {unlocks === 1 ? 'project' : 'projecten'} vrij</span>
-      ) : null}
+      {hint && <span className={`hint ${hint.tone}`}><Icon name={hint.icon} size={13} stroke={2.4} />{hint.text}</span>}
     </button>
+  );
+}
+
+/** Je doel, met de stap die je er nu voor kunt zetten. */
+function GoalCard({ nav }: { nav: Nav }) {
+  const data = useData();
+  const d = useDerived();
+  const info = goalInfo(data, d);
+  if (!info) return null;
+  const { goal, nextId, left, total, done } = info;
+  // is het doel zelf aan de beurt, dan zegt de regel erboven genoeg
+  const next = nextId && nextId !== goal.id ? data.projects[nextId] : undefined;
+  return (
+    <div className="card goal-now">
+      <button className="card-main tappable" onClick={() => nav.openProject(goal.id)}>
+        <span className="route-flag"><Icon name="flag" size={20} stroke={2.2} /></span>
+        <span className="row-main" style={{ gap: 6 }}>
+          <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: -5 }}>
+            <span className="row-sub eyebrow">Jouw doel</span>
+            <span className="row-sub" style={{ fontSize: 13, whiteSpace: 'nowrap' }}>{next || !nextId ? `nog ${left} ${left === 1 ? 'stap' : 'stappen'}` : d.state[goal.id] === 'bezig' ? 'Bezig' : 'Kan nu'}</span>
+          </span>
+          <span style={{ fontSize: 17, fontWeight: 600 }}>{goal.title}</span>
+          <span className="progress"><span style={{ display: 'block', height: '100%', borderRadius: 3, background: 'var(--accent)', width: `${total ? (done / total) * 100 : 0}%` }} /></span>
+        </span>
+      </button>
+      {next && (
+        <button className="goal-next tappable" onClick={() => nav.openProject(next.id)}>
+          <ProjectIcon p={next} size={26} />
+          <span className="row-main" style={{ fontSize: 15 }}><span><span className="next-label">{d.state[next.id] === 'bezig' ? 'Bezig: ' : 'Volgende: '}</span>{next.room === goal.room ? next.title : nameWithRoom(next)}</span></span>
+          <span className="chev"><Icon name="chevronRight" size={16} stroke={2.5} /></span>
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -53,10 +97,18 @@ export function LevelCard({ d, onOpen }: { d: Derived; onOpen: () => void }) {
 
 const MINE_KEY = 'huisprojecten-voor-mij';
 
+const SLOTS: { id: TimeSlot | 'alles'; label: string; empty: string }[] = [
+  { id: 'alles', label: 'Alles', empty: '' },
+  { id: 'middag', label: 'Middag', empty: 'Er is nu geen klus van een middag.' },
+  { id: 'weekend', label: 'Weekend', empty: 'Er is nu geen klus van een weekend.' },
+  { id: 'langer', label: 'Langer', empty: 'Er is nu geen klus van langer dan een weekend.' },
+];
+
 export function NuScreen({ nav }: { nav: Nav }) {
   const data = useData();
   const d = useDerived();
-  const [showAll, setShowAll] = useState(false);
+  const [showAll, setShowAll] = useSticky('nu-alles', false);
+  const [slot, setSlot] = useSticky<TimeSlot | 'alles'>('nu-tijd', 'alles');
   const [budgetOpen, setBudgetOpen] = useState(false);
   const shared = useSyncConfig();
   const me = shared?.name ?? '';
@@ -70,8 +122,12 @@ export function NuScreen({ nav }: { nav: Nav }) {
   const available = all
     .filter((p) => d.state[p.id] === 'beschikbaar')
     .sort((a, b) => bestScore(b, d, data.projects) - bestScore(a, d, data.projects));
-  const top = showAll ? available : available.slice(0, 3);
-  const nextRouteId = d.routeSteps.find((i) => d.state[i] === 'beschikbaar' || d.state[i] === 'bezig');
+  // hoeveel tijd heb je? Pas nuttig als er echt iets te kiezen valt
+  const canPickTime = slot !== 'alles' || available.length > 3;
+  const fitting = slot === 'alles' ? available : available.filter((p) => timeSlots(p).includes(slot));
+  const unknown = slot === 'alles' ? 0 : available.filter((p) => !timeSlots(p).length).length;
+  const top = showAll ? fitting : fitting.slice(0, 3);
+  const nextRouteId = goalInfo(data, d)?.nextId;
   const unlock = data.lastUnlock;
   const unlockTitles = unlock?.ids.map((i) => data.projects[i]).filter((p) => p && d.state[p.id] !== 'klaar' && d.state[p.id] !== 'op_slot') ?? [];
 
@@ -79,7 +135,7 @@ export function NuScreen({ nav }: { nav: Nav }) {
     <ScreenShell
       title="Nu"
       left={<button className="icon-btn plain" aria-label="Instellingen" onClick={nav.openSettings}><Icon name="gear" size={19} /></button>}
-      right={<button className="icon-btn filled" aria-label="Nieuw project" onClick={() => nav.openNew()}><Icon name="plus" size={18} stroke={2.5} /></button>}
+      right={<SearchAndNew nav={nav} />}
     >
       {budgetOpen && <BudgetSheet nav={nav} onClose={() => setBudgetOpen(false)} />}
       {Object.keys(data.projects).length === 0 ? (
@@ -88,10 +144,14 @@ export function NuScreen({ nav }: { nav: Nav }) {
           <h2>Welkom thuis</h2>
           <p>Zet hier alles neer wat je aan je huis wilt doen. Geef aan wat eerst moet, en de app zoekt zelf uit wat je nu kunt oppakken.</p>
           <button className="btn primary" style={{ marginTop: 8 }} onClick={() => nav.openNew()}>Eerste project toevoegen</button>
-          {!shared && <button className="btn secondary" onClick={() => replaceAll(sampleData())}>Bekijk een voorbeeldhuis</button>}
+          {!shared && <button className="btn secondary" onClick={() => {
+            const undo = replaceAll(sampleData());
+            if (data.ideas.length) toast('Voorbeeldhuis geladen', { label: 'Herstel', onClick: undo });
+          }}>Bekijk een voorbeeldhuis</button>}
         </div>
       ) : (
         <div className="stack" style={{ marginTop: 14, gap: 22 }}>
+          <GoalCard nav={nav} />
           <LevelCard d={d} onOpen={nav.openLevel} />
           <BudgetCard onOpen={() => setBudgetOpen(true)} />
           {canFilter && (
@@ -119,7 +179,8 @@ export function NuScreen({ nav }: { nav: Nav }) {
                 {busy.map((p) => {
                   const done = p.steps.filter((s) => s.done).length;
                   return (
-                    <button key={p.id} className="card project-card tappable" onClick={() => nav.openProject(p.id)}>
+                    <div key={p.id} className="card project-card">
+                      <button className="card-main column tappable" onClick={() => nav.openProject(p.id)}>
                       <div className="title-row">
                         <ProjectIcon p={p} size={40} />
                         <span className="row-main">
@@ -131,7 +192,9 @@ export function NuScreen({ nav }: { nav: Nav }) {
                         <span className="chev"><Icon name="chevronRight" size={16} stroke={2.5} /></span>
                       </div>
                       {p.steps.length > 0 && <div className="progress"><div style={{ width: `${(done / p.steps.length) * 100}%` }} /></div>}
-                    </button>
+                      </button>
+                      <NextStep p={p} state="bezig" nav={nav} />
+                    </div>
                   );
                 })}
               </div>
@@ -143,14 +206,21 @@ export function NuScreen({ nav }: { nav: Nav }) {
               <span className="section-label">Kan nu</span>
               {available.length > 0 && <span className="section-meta">beste keuze eerst</span>}
             </div>
+            {canPickTime && (
+              <div className="segmented" role="radiogroup" aria-label="Hoeveel tijd heb je?" style={{ marginBottom: 4 }}>
+                {SLOTS.map((s) => <button key={s.id} role="radio" aria-checked={slot === s.id} className={slot === s.id ? 'on' : ''} onClick={() => setSlot(s.id)}>{s.label}</button>)}
+              </div>
+            )}
             {available.length === 0 ? (
               <div className="card pad row-sub" style={{ fontSize: 14 }}>Er is nu niets wat je kunt oppakken. Rond eerst een lopend project af of voeg een nieuw project toe.</div>
             ) : (
               <div className="stack" style={{ gap: 10 }}>
                 {top.map((p) => <ProjectCard key={p.id} p={p} d={d} nav={nav} nextOnRoute={p.id === nextRouteId} />)}
-                {available.length > 3 && (
+                {fitting.length === 0 && <div className="card pad row-sub" style={{ fontSize: 14 }}>{SLOTS.find((s) => s.id === slot)!.empty}</div>}
+                {unknown > 0 && <span className="row-sub" style={{ fontSize: 13, padding: '0 4px' }}>Bij {unknown} {unknown === 1 ? 'project' : 'projecten'} is nog geen moeite ingevuld.</span>}
+                {fitting.length > 3 && (
                   <button className="link-btn" style={{ fontSize: 15, padding: '4px 4px' , textAlign: 'left' }} onClick={() => setShowAll(!showAll)}>
-                    {showAll ? 'Toon minder' : `Toon alle ${available.length}`}
+                    {showAll ? 'Toon minder' : `Toon alle ${fitting.length}`}
                   </button>
                 )}
               </div>

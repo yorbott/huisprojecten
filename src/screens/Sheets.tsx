@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { chosenQuote, isRecurring, EFFORT_POINTS, estimate, formatEuro, formatRange, levelFor, levelThreshold, nameWithRoom, pointsFor, roomOf, type LevelInfo } from '../logic';
-import { emptyData, exportJson, importJson, reopenProject, replaceAll, restoreBackup, setCompletionCost, updateProject, useData, useDerived, type CompletionResult } from '../store';
+import { emptyData, exportJson, readBackup, reopenProject, replaceAll, restoreBackup, setCompletionCost, useData, useDerived, type CompletionResult } from '../store';
 import { useSyncConfig } from '../sync';
 import { BudgetSheet } from './Budget';
 import { BeforeAfter, usePhotoPicker } from './Photos';
 import { sampleData } from '../sample';
-import { EFFORT_HINT, formatDate, Icon, parseEuro, ProjectIcon, Sheet, toast } from '../ui';
+import type { AppData } from '../types';
+import { ActionSheet, EFFORT_HINT, formatDate, Icon, parseEuro, ProjectIcon, Sheet, toast } from '../ui';
 import type { Nav } from '../App';
 import { SyncSheet, useSyncLine } from './Sync';
 
@@ -88,13 +89,14 @@ export function CompletionSheet({ id, result, nav, onClose }: { id: string; resu
   const after = d.level;
   const parsed = parseEuro(cost);
 
-  const finish = (close: () => void) => {
-    setCompletionCost(id, parsed);
-    close();
+  // het bedrag telt ook als je de sheet wegveegt; alleen niet als het project toch nog niet klaar is
+  const leave = () => {
+    if (p.status === 'klaar' && parsed !== p.actualCost) setCompletionCost(id, parsed);
+    onClose();
   };
 
   return (
-    <Sheet white onClose={onClose}>
+    <Sheet white onClose={leave}>
       {(close) => (
         <div className="sheet-body" style={{ paddingTop: 20 }}>
           <div className="celebrate">
@@ -137,7 +139,7 @@ export function CompletionSheet({ id, result, nav, onClose }: { id: string; resu
                   if (!up) return null;
                   const onRoute = d.route.has(u);
                   return (
-                    <button key={u} className="row tappable" onClick={() => { finish(close); window.setTimeout(() => nav.openProject(u), 260); }}>
+                    <button key={u} className="row tappable" onClick={() => { close(); window.setTimeout(() => nav.openProject(u), 260); }}>
                       <ProjectIcon p={up} size={32} />
                       <span className="row-main">
                         <span className="row-title">{up.title}</span>
@@ -150,7 +152,7 @@ export function CompletionSheet({ id, result, nav, onClose }: { id: string; resu
             </div>
           )}
 
-          <button className="btn primary" onClick={() => finish(close)}>Klaar</button>
+          <button className="btn primary" onClick={close}>Klaar</button>
           <button className="link-btn" style={{ fontSize: 15, padding: '4px 0 10px' }} onClick={() => { reopenProject(id); close(); }}>Toch nog niet klaar</button>
         </div>
       )}
@@ -162,6 +164,7 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
   const data = useData();
   const fileRef = useRef<HTMLInputElement>(null);
   const [confirmWipe, setConfirmWipe] = useState(false);
+  const [confirm, setConfirm] = useState<{ title: string; label: string; run: () => void }>();
   const [syncOpen, setSyncOpen] = useState(false);
   const syncLine = useSyncLine();
   const shared = useSyncConfig();
@@ -169,6 +172,14 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
   const year = new Date().getFullYear();
   const budget = data.budgets?.[year];
   const count = Object.keys(data.projects).length;
+
+  const replace = (next: AppData, done: string) => toast(done, { label: 'Herstel', onClick: replaceAll(next) });
+  /** Vraagt eerst of het mag, als er iets is dat vervangen wordt. */
+  const askReplace = (what: string, label: string, run: () => void) => {
+    const now = [count ? `${count} ${count === 1 ? 'project' : 'projecten'}` : '', data.ideas.length ? `${data.ideas.length} ${data.ideas.length === 1 ? 'idee' : 'ideeën'}` : ''].filter(Boolean).join(' en ');
+    if (!now) { run(); return; }
+    setConfirm({ title: `${what} vervangt wat er nu in de app staat: ${now}.`, label, run });
+  };
 
   const doExport = async () => {
     const json = exportJson();
@@ -202,6 +213,7 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
           </div>
           {syncOpen && <SyncSheet onClose={() => setSyncOpen(false)} />}
           {budgetOpen && <BudgetSheet top onClose={() => setBudgetOpen(false)} />}
+          {confirm && <ActionSheet over title={confirm.title} onClose={() => setConfirm(undefined)} actions={[{ label: confirm.label, destructive: true, onClick: confirm.run }]} />}
           <div className="sheet-body">
             <div className="section">
               <div className="section-head"><span className="section-label">Samen</span></div>
@@ -243,7 +255,12 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
                     // samen: alleen aanvullen, zodat nieuwer werk van jullie allebei blijft staan
                     const n = restoreBackup(text);
                     toast(n == null ? 'Dit bestand kan ik niet lezen' : n ? `${n} ${n === 1 ? 'project' : 'projecten'} teruggezet` : 'Alles uit deze back-up staat er al');
-                  } else toast(importJson(text) ? 'Back-up teruggezet' : 'Dit bestand kan ik niet lezen');
+                  } else {
+                    const backup = readBackup(text);
+                    const n = Object.keys(backup?.projects ?? {}).length;
+                    if (!backup) toast('Dit bestand kan ik niet lezen');
+                    else askReplace(`Deze back-up met ${n} ${n === 1 ? 'project' : 'projecten'}`, 'Zet back-up terug', () => replace(backup, 'Back-up teruggezet'));
+                  }
                   e.target.value = '';
                 }} />
               <span className="row-sub" style={{ padding: '0 4px' }}>Een back-up is een los bestand met al je projecten, handig om te bewaren of naar een nieuwe telefoon over te zetten.</span>
@@ -253,13 +270,13 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
               <div className="section-head"><span className="section-label">{shared ? 'Opnieuw beginnen' : 'Uitproberen'}</span></div>
               <div className="list">
                 {!shared && (
-                  <button className="row tappable" onClick={() => { replaceAll(sampleData()); toast('Voorbeeldhuis geladen'); close(); }}>
+                  <button className="row tappable" onClick={() => askReplace('Het voorbeeldhuis', 'Laad voorbeeldhuis', () => { replace(sampleData(), 'Voorbeeldhuis geladen'); close(); })}>
                     <span className="row-main"><span style={{ fontSize: 16, color: 'var(--accent)' }}>Voorbeeldhuis laden</span><span className="row-sub">Vervangt je huidige projecten</span></span>
                   </button>
                 )}
                 <button className="row tappable" onClick={() => {
                   if (!confirmWipe) { setConfirmWipe(true); return; }
-                  replaceAll(emptyData()); toast('Alles gewist'); close();
+                  replace(emptyData(), 'Alles gewist'); close();
                 }}>
                   <span className="row-main">
                     <span style={{ fontSize: 16, color: 'var(--red)' }}>{confirmWipe ? 'Tik nogmaals om alles te wissen' : 'Alles wissen'}</span>

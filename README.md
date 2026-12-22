@@ -24,10 +24,12 @@ De app werkt daarna vanzelf bij: na elke wijziging, bij het openen en elke 45 se
 
 ## Wat zit erin (versie 0.1)
 
-- **Nu**: huis-level, net vrijgekomen projecten, wat er bezig is en wat beschikbaar is (beste keuze eerst)
+- **Nu**: je doel met de volgende stap, huis-level, wat er bezig is (de volgende stap vink je daar meteen af) en wat je nu kunt doen (beste keuze eerst), te filteren op tijd: een middag, een weekend of langer
 - **Plan**: trajecten met stap X van Y, losse klussen, doel met de route ernaartoe en de kosten daarvan, plus de impact/moeite-matrix
-- **Project**: eigen icoon (vanzelf gekozen op naam en ruimte), ontwerp met varianten (foto's, voordelen, nadelen, kosten), kosten (schatting, offertes, werkelijk), afhankelijkheden (moet eerst / liever eerst), stappen en notities
+- **Project**: eigen icoon (vanzelf gekozen op naam en ruimte), ontwerp met varianten (foto's, voordelen, nadelen, kosten), kosten (schatting, offertes, werkelijk), afhankelijkheden (moet eerst / liever eerst), stappen (hernoemen, verslepen, verwijderen) en notities
+- **Zoeken** vanaf Nu, Plan en Ruimtes: in namen, notities, stappen, offertes en varianten
 - **Afronden**: punten, wat er vrijkomt en de werkelijke kosten
+- **Herstel** na het verwijderen van een project, stap of idee, en na het vervangen of wissen van alles
 - Donkere modus, terugvegen vanaf de linkerrand, offline werken
 
 ## Hoe het rekent
@@ -43,6 +45,7 @@ De app werkt daarna vanzelf bij: na elke wijziging, bij het openen en elke 45 se
 npm install
 npm run dev       # bouwt en serveert op http://localhost:5173
 npm run build     # bouwt naar ./dist
+npm test          # test de opslag, het samenvoegen en de rekenlogica
 ```
 
 Elke push naar `main` wordt automatisch gebouwd en op GitHub Pages gezet (zie `.github/workflows/deploy.yml`).

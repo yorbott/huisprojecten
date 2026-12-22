@@ -508,6 +508,30 @@ export function bestScore(p: Project, d: Derived, projects: Record<string, Proje
   return (impactOf(p) ?? 3) * 2 - effortIdx * 1.2 + d.unlocks[p.id].length * 1.5 + (d.route.has(p.id) ? 3 : 0) - softOpen * 2;
 }
 
+/** Waar je staat op weg naar je doel. Leeg zonder doel, of als het doel al klaar is of afviel. */
+export function goalInfo(data: AppData, d: Derived) {
+  const goal = data.goalId ? data.projects[data.goalId] : undefined;
+  if (!goal || goal.status === 'klaar' || d.state[goal.id] === 'afgevallen') return undefined;
+  return {
+    goal,
+    nextId: d.routeSteps.find((i) => d.state[i] === 'beschikbaar' || d.state[i] === 'bezig'),
+    left: d.route.size,
+    total: d.routeSteps.length,
+    done: d.routeSteps.filter((i) => data.projects[i].status === 'klaar').length,
+  };
+}
+
+/* ---------- Hoeveel tijd kost het? ---------- */
+
+export type TimeSlot = 'middag' | 'weekend' | 'langer';
+const slotFor = (e: Effort | undefined): TimeSlot | undefined => (!e ? undefined : e === 'S' ? 'middag' : e === 'M' ? 'weekend' : 'langer');
+
+/** In welke tijd past dit project? Moet er nog een variant gekozen worden, dan tellen ze allemaal. Leeg = moeite niet ingevuld. */
+export function timeSlots(p: Project): TimeSlot[] {
+  const efforts = pendingChoice(p) ? p.variants.map((v) => variantEstimate(p, v).effort) : [effortOf(p)];
+  return [...new Set(efforts.map(slotFor).filter((s): s is TimeSlot => !!s))];
+}
+
 /* ---------- Opmaak ---------- */
 
 const eur = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
@@ -519,8 +543,9 @@ export function formatEuro(n: number): string {
 
 export function formatRange(r: Range | undefined): string {
   if (!r) return '';
-  if (r.min === r.max) return formatEuro(r.min);
-  return `${formatEuro(r.min)} – ${num.format(r.max)}`;
+  // vaste spaties en een onzichtbaar koppelteken na het streepje, zodat een bedrag nooit halverwege afbreekt
+  const text = r.min === r.max ? formatEuro(r.min) : `${formatEuro(r.min)} – ${num.format(r.max)}`;
+  return text.replace(/ /g, '\u00a0').replace('–', '–\u2060');
 }
 
 /* ---------- Ruimte bij de naam ---------- */

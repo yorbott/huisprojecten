@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { dueText, effortOf, estimate, formatRange, impactOf, isRecurring, nameWithRoom, repeatLabel, pendingChoice, roomOf, variantEstimate, type Derived, type Traject } from '../logic';
+import { dueText, effortOf, estimate, formatRange, goalInfo, impactOf, isRecurring, nameWithRoom, repeatLabel, pendingChoice, roomOf, variantEstimate, type Derived, type Traject } from '../logic';
 import { renameRoom, setGoal, setHideDone, useData, useDerived, useHideDone } from '../store';
 import type { AppData, Effort } from '../types';
 import { letter } from './Variants';
 import { useExperimental } from '../flags';
-import { Icon, ProjectIcon, ScreenShell, Sheet, STATE_LABEL, toast } from '../ui';
+import { Icon, ProjectIcon, ScreenShell, Sheet, STATE_LABEL, toast, useSticky } from '../ui';
+import { SearchAndNew, SearchField, SearchResults } from './Search';
 import type { Nav } from '../App';
 
 /** Eén korte regel onder een project, met de vaste woorden Kan nu · Bezig · Wacht · Klaar. */
@@ -97,7 +98,8 @@ function RouteCard({ nav }: { nav: Nav }) {
       </>
     );
   }
-  if (goal.status === 'klaar' || d.state[goal.id] === 'afgevallen') {
+  const info = goalInfo(data, d);
+  if (!info) {
     // bereikt, of het doel viel af bij een keuze: tijd voor een nieuw doel
     const reachedNow = goal.status === 'klaar';
     const chosen = d.alt.chosen[d.alt.rootOf[goal.id]];
@@ -120,17 +122,13 @@ function RouteCard({ nav }: { nav: Nav }) {
       </>
     );
   }
-  const left = d.route.size;
-  const nextId = d.routeSteps.find((i) => d.state[i] === 'beschikbaar' || d.state[i] === 'bezig');
+  const { nextId, left, total, done } = info;
   // het traject van je doel staat hier, niet nog eens in de lijst eronder
   const t = d.trajecten.find((x) => x.id === d.trajectOf[goal.id]);
   const ids = t ? t.all : [goal.id];
   const room = t ? t.name.replace(/-traject( \d+)?$/, '') : goal.room;
-  const total = d.routeSteps.length;
-  const done = d.routeSteps.filter((i) => data.projects[i].status === 'klaar').length;
-  const reached = goal.status === 'klaar';
   const next = nextId ? data.projects[nextId] : undefined;
-  const nextText = reached ? 'Bereikt!' : next ? `${d.state[nextId!] === 'bezig' ? 'Bezig' : 'Volgende'}: ${next.room === room ? next.title : nameWithRoom(next)}` : 'Wacht op een ander project';
+  const nextText = next ? `${d.state[nextId!] === 'bezig' ? 'Bezig' : 'Volgende'}: ${next.room === room ? next.title : nameWithRoom(next)}` : 'Wacht op een ander project';
   return (
     <div className="card traject-card doel-card">
       <button className="traject-head tappable" onClick={() => setOpen(!open)} aria-expanded={open}>
@@ -141,10 +139,10 @@ function RouteCard({ nav }: { nav: Nav }) {
               <span className="row-sub" style={{ fontSize: 12, fontWeight: 600, letterSpacing: 0.3, textTransform: 'uppercase' }}>Jouw doel</span>
               <span style={{ fontSize: 18, fontWeight: 700 }}>{goal.title}</span>
             </span>
-            <span className="row-sub" style={{ fontSize: 13, whiteSpace: 'nowrap' }}>{reached ? '' : `nog ${left} ${left === 1 ? 'stap' : 'stappen'}`}</span>
+            <span className="row-sub" style={{ fontSize: 13, whiteSpace: 'nowrap' }}>nog {left} {left === 1 ? 'stap' : 'stappen'}</span>
           </span>
-          <span className="progress"><span style={{ display: 'block', height: '100%', borderRadius: 3, background: reached ? 'var(--green)' : 'var(--accent)', width: `${total ? (done / total) * 100 : 0}%` }} /></span>
-          <span className="row-sub" style={{ fontSize: 13 }}>{[nextText, !reached && d.routeCost ? formatRange(d.routeCost) : ''].filter(Boolean).join(' · ')}</span>
+          <span className="progress"><span style={{ display: 'block', height: '100%', borderRadius: 3, background: 'var(--accent)', width: `${total ? (done / total) * 100 : 0}%` }} /></span>
+          <span className="row-sub" style={{ fontSize: 13 }}>{[nextText, d.routeCost ? formatRange(d.routeCost) : ''].filter(Boolean).join(' · ')}</span>
         </span>
         <span className={`collapse-btn${open ? ' open' : ''}`}><Icon name="chevronDown" size={16} stroke={2.5} /></span>
       </button>
@@ -200,7 +198,7 @@ function TrajectCard({ t, nav }: { t: Traject; nav: Nav }) {
   const d = useDerived();
   const hide = useHideDone();
   const exp = useExperimental();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useSticky(`traject:${t.id}`, false);
   const complete = t.done === t.ids.length;
   const next = t.ids.find((i) => d.state[i] === 'bezig') ?? t.ids.find((i) => d.state[i] === 'beschikbaar');
   // ruimte alleen noemen als die afwijkt van waar het traject naar heet
@@ -434,7 +432,7 @@ function LosseKlussen({ nav }: { nav: Nav }) {
   const data = useData();
   const d = useDerived();
   const hide = useHideDone();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useSticky('losse-klussen', false);
   const goal = data.goalId ? data.projects[data.goalId] : undefined;
   const losse = d.losse.filter((i) => !(i === data.goalId && goal?.status !== 'klaar' && d.state[i] !== 'afgevallen')); // je doel staat al bovenaan
   const openIds = losse.filter((i) => data.projects[i].status !== 'klaar');
@@ -458,7 +456,7 @@ function LosseKlussen({ nav }: { nav: Nav }) {
 /** Terugkerend onderhoud: wat aan de beurt is bovenaan, daarna op datum. */
 function Onderhoud({ nav }: { nav: Nav }) {
   const data = useData();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useSticky('onderhoud', false);
   const list = Object.values(data.projects).filter(isRecurring)
     .sort((a, b) => Number(b.status !== 'klaar') - Number(a.status !== 'klaar') || (a.dueAt ?? 0) - (b.dueAt ?? 0));
   const due = list.filter((p) => p.status !== 'klaar');
@@ -547,7 +545,7 @@ interface Entry { key: string; id: string; vi?: number; label: string; effort?: 
 function Matrix({ nav }: { nav: Nav }) {
   const data = useData();
   const d = useDerived();
-  const [onlyOpen, setOnlyOpen] = useState(true);
+  const [onlyOpen, setOnlyOpen] = useSticky('matrix-alleen-open', true);
   const [picked, setPicked] = useState<string>();
   const [axis, setAxisState] = useState<Axis>(readAxis);
   const setAxis = (a: Axis) => { setAxisState(a); setPicked(undefined); try { localStorage.setItem(AXIS_KEY, a); } catch { /* niet beschikbaar */ } };
@@ -745,10 +743,10 @@ function Matrix({ nav }: { nav: Nav }) {
 }
 
 export function PlanScreen({ nav }: { nav: Nav }) {
-  const [mode, setMode] = useState<'trajecten' | 'matrix'>('trajecten');
+  const [mode, setMode] = useSticky<'trajecten' | 'matrix'>('plan-weergave', 'trajecten');
   const data = useData();
   return (
-    <ScreenShell title="Plan" left={<DoneFilterButton />} right={<button className="icon-btn filled" aria-label="Nieuw project" onClick={() => nav.openNew()}><Icon name="plus" size={18} stroke={2.5} /></button>}>
+    <ScreenShell title="Plan" left={<DoneFilterButton />} right={<SearchAndNew nav={nav} />}>
       <div className="segmented" style={{ margin: '12px 0' }}>
         <button className={mode === 'trajecten' ? 'on' : ''} onClick={() => setMode('trajecten')}>Trajecten</button>
         <button className={mode === 'matrix' ? 'on' : ''} onClick={() => setMode('matrix')}>Matrix</button>
@@ -758,29 +756,6 @@ export function PlanScreen({ nav }: { nav: Nav }) {
       ) : mode === 'trajecten' ? <Trajecten nav={nav} /> : <Matrix nav={nav} />}
     </ScreenShell>
   );
-}
-
-/**
- * Zoeken in naam, ruimte, notities, stappen, offertes en varianten; ook afgeronde projecten.
- * Treffers in de naam eerst; anders staat erbij waar het gevonden is.
- */
-function searchProjects(data: AppData, query: string): { id: string; where: string }[] {
-  const norm = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const words = norm(query).split(/\s+/).filter(Boolean);
-  const hits: { id: string; where: string; score: number }[] = [];
-  for (const p of Object.values(data.projects)) {
-    const fields: [string, string, number][] = [
-      ['', p.title, 3], ['', p.room, 2], ['in notities', p.notes, 1],
-      ['in stappen', p.steps.map((x) => x.title).join(' '), 1],
-      ['in offertes', p.quotes.map((x) => `${x.party} ${x.note ?? ''} ${x.contact ?? ''}`).join(' '), 1],
-      ['in ontwerp', p.variants.map((v) => `${v.title} ${v.notes} ${v.pros.join(' ')} ${v.cons.join(' ')}`).join(' '), 1],
-    ];
-    const all = norm(fields.map((f) => f[1]).join(' '));
-    if (!words.every((w) => all.includes(w))) continue;
-    const best = fields.filter((f) => words.some((w) => norm(f[1]).includes(w))).sort((a, b) => b[2] - a[2])[0];
-    hits.push({ id: p.id, where: best?.[0] ?? '', score: (best?.[2] ?? 0) * 10 + (norm(p.title).startsWith(words[0]) ? 5 : 0) + (p.status !== 'klaar' ? 1 : 0) });
-  }
-  return hits.sort((a, b) => b.score - a.score || data.projects[a.id].title.localeCompare(data.projects[b.id].title, 'nl')).map(({ id, where }) => ({ id, where }));
 }
 
 /** Ruimte hernoemen; geldt voor alle projecten in die ruimte. */
@@ -821,10 +796,9 @@ function RoomSheet({ room, onClose }: { room: string; onClose: () => void }) {
 export function RuimtesScreen({ nav }: { nav: Nav }) {
   const data = useData();
   const [renaming, setRenaming] = useState<string>();
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useSticky('zoeken', '');
   const d = useDerived();
   const hide = useHideDone();
-  const results = query.trim() ? searchProjects(data, query) : undefined;
   const groups = new Map<string, string[]>();
   for (const p of Object.values(data.projects)) {
     if (hide && p.status === 'klaar') continue;
@@ -835,27 +809,9 @@ export function RuimtesScreen({ nav }: { nav: Nav }) {
   const order = ['bezig', 'beschikbaar', 'op_slot', 'klaar', 'afgevallen'];
   return (
     <ScreenShell title="Ruimtes" left={<DoneFilterButton />} right={<button className="icon-btn filled" aria-label="Nieuw project" onClick={() => nav.openNew()}><Icon name="plus" size={18} stroke={2.5} /></button>}>
-      <div className="find-bar">
-        <Icon name="search" size={17} />
-        <input className="search-field" type="search" placeholder="Zoek in projecten" value={query} onChange={(e) => setQuery(e.target.value)} enterKeyHint="search" aria-label="Zoek in projecten" />
-        {query && <button className="search-clear" aria-label="Wis zoekopdracht" onClick={() => setQuery('')}><Icon name="close" size={12} stroke={3} /></button>}
-      </div>
-      {results ? (
-        <div className="stack" style={{ marginTop: 10 }}>
-          {results.length ? (
-            <div className="list">
-              {results.map(({ id, where }) => (
-                <button key={id} className="row tappable" onClick={() => nav.openProject(id)}>
-                  <ProjectIcon p={data.projects[id]} size={32} state={d.state[id]} />
-                  <span className="row-main">
-                    <span className="row-title">{data.projects[id].title}</span>
-                    <span className="row-sub">{[data.projects[id].room, STATE_LABEL[d.state[id]], where].filter(Boolean).join(' · ')}</span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          ) : <div className="empty"><p>Niets gevonden voor “{query.trim()}”.</p></div>}
-        </div>
+      <SearchField value={query} onChange={setQuery} />
+      {query.trim() ? (
+        <div className="stack" style={{ marginTop: 10 }}><SearchResults query={query} onOpen={nav.openProject} /></div>
       ) : (
       <div className="stack" style={{ marginTop: 14 }}>
         {rooms.length === 0 && <div className="empty"><p>{Object.keys(data.projects).length ? 'Alles is klaar. Goed bezig!' : 'Nog geen projecten.'}</p></div>}

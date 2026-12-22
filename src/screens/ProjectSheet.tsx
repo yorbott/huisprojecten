@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { derive, formatRange, MAINTENANCE, nameWithRoom, peopleOf } from '../logic';
 import { useSyncConfig } from '../sync';
 import { altMembers, altRoot, canBeAlternative, normalizeRecurring, canDependOn, createProject, DEFAULT_ROOMS, getData, setAlternative, updateProject, useData } from '../store';
@@ -6,6 +6,9 @@ import { useExperimental } from '../flags';
 import type { Dep, Doer, Effort, Project } from '../types';
 import { EFFORT_HINT, Icon, IMPACT_HINT, parseEuro, ProjectIcon, Sheet } from '../ui';
 import { IconPicker } from './IconPicker';
+
+const MORE_KEY = 'huisprojecten-meer-details';
+const readMore = () => { try { return localStorage.getItem(MORE_KEY) === '1'; } catch { return false; } };
 
 export interface SheetPrefill {
   title?: string;
@@ -41,10 +44,13 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
   const [addingRoom, setAddingRoom] = useState(false);
   const [newRoom, setNewRoom] = useState('');
   const exp = useExperimental();
-  const startAlt = editId ? (altRoot(editId) !== editId ? altRoot(editId) : altMembers(editId).find((m) => m !== editId)) : prefill?.alternativeOf;
+  const startAlt = useRef(editId ? (altRoot(editId) !== editId ? altRoot(editId) : altMembers(editId).find((m) => m !== editId)) : prefill?.alternativeOf).current;
   const [altOf, setAltOf] = useState<string | undefined>(startAlt);
   const [pickingAlt, setPickingAlt] = useState(false);
   const [altQuery, setAltQuery] = useState('');
+  // nieuw project: alleen het nodige; de rest zit onder 'Meer details' (de app onthoudt of je dat open wilt)
+  const [more, setMoreState] = useState(() => !!editId || !!prefill?.alternativeOf || !!prefill?.repeatMonths || readMore());
+  const setMore = (v: boolean) => { setMoreState(v); try { localStorage.setItem(MORE_KEY, v ? '1' : '0'); } catch { /* niet beschikbaar */ } };
 
   const rooms = useMemo(() => {
     const used = Object.values(data.projects).map((p) => p.room).filter(Boolean);
@@ -83,23 +89,29 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
 
   const valid = title.trim().length > 0;
 
+  const fields = {
+    title: title.trim(),
+    icon,
+    room,
+    deps,
+    effort,
+    impact,
+    costMin: parseEuro(costMin),
+    costMax: parseEuro(costMax),
+    doer,
+    who,
+    repeatMonths: repeat,
+  };
+  // zoals het was toen dit scherm openging
+  const first = useRef(fields).current;
+  const changed = (Object.keys(fields) as (keyof typeof fields)[]).filter((k) => JSON.stringify(fields[k]) !== JSON.stringify(first[k]));
+  const dirty = changed.length > 0 || altOf !== startAlt;
+
   const save = (close: () => void) => {
     if (!valid) return;
-    const fields = {
-      title: title.trim(),
-      icon,
-      room,
-      deps,
-      effort,
-      impact,
-      costMin: parseEuro(costMin),
-      costMax: parseEuro(costMax),
-      doer,
-      who,
-      repeatMonths: repeat,
-    };
     if (editId) {
-      updateProject(editId, fields);
+      // alleen wat jij aanpaste: de rest kan de ander intussen gewijzigd hebben
+      updateProject(editId, Object.fromEntries(changed.map((k) => [k, fields[k]])));
       if (exp && altOf !== startAlt) setAlternative(editId, altOf);
       normalizeRecurring(editId);
       close();
@@ -112,12 +124,12 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
   };
 
   return (
-    <Sheet onClose={onClose}>
-      {(close) => (
+    <Sheet onClose={onClose} unsaved={dirty ? (editId ? 'Je wijzigingen zijn nog niet bewaard.' : 'Dit project is nog niet toegevoegd.') : undefined}>
+      {(close, cancel) => (
         <>
           {pickingIcon && <IconPicker value={icon} title={title} room={room} onPick={setIcon} onClose={() => setPickingIcon(false)} />}
           <div className="sheet-header">
-            <button style={{ textAlign: 'left' }} onClick={close}>Annuleer</button>
+            <button style={{ textAlign: 'left' }} onClick={cancel}>Annuleer</button>
             <span className="title">{editId ? 'Bewerk project' : 'Nieuw project'}</span>
             <button style={{ textAlign: 'right', fontWeight: 600 }} disabled={!valid} onClick={() => save(close)}>{editId ? 'Bewaar' : 'Voeg toe'}</button>
           </div>
@@ -231,7 +243,17 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
               </>
             )}
 
-            {exp && !repeat && (
+            {!editId && (
+              <button className="card pad tappable more-btn" onClick={() => setMore(!more)} aria-expanded={more}>
+                <span className="row-main">
+                  <span style={{ fontSize: 16, fontWeight: 600 }}>Meer details</span>
+                  {!more && <span className="row-sub" style={{ fontSize: 13 }}>Moeite, impact, kosten, herhalen of kiezen tussen projecten</span>}
+                </span>
+                <span className={`collapse-btn${more ? ' open' : ''}`}><Icon name="chevronDown" size={16} stroke={2.5} /></span>
+              </button>
+            )}
+
+            {more && exp && !repeat && (
               <div className="section">
                 <div className="section-head"><span className="section-label">Keuzepunt · optioneel</span></div>
                 <div className="card pad stack" style={{ gap: 10 }}>
@@ -271,7 +293,7 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
               </div>
             )}
 
-            <div className="section">
+            {more && <div className="section">
               <div className="section-head"><span className="section-label">Inschatting · optioneel</span></div>
               <div className="list">
                 <div className="form-row">
@@ -335,7 +357,7 @@ export function ProjectSheet({ editId, prefill, onClose, onCreated }: { editId?:
               {(parseEuro(costMin) != null || parseEuro(costMax) != null) && (
                 <span className="row-sub" style={{ padding: '0 4px' }}>Schatting: {formatRange({ min: Math.min(parseEuro(costMin) ?? parseEuro(costMax)!, parseEuro(costMax) ?? parseEuro(costMin)!), max: Math.max(parseEuro(costMin) ?? 0, parseEuro(costMax) ?? 0) })}</span>
               )}
-            </div>
+            </div>}
           </div>
         </>
       )}

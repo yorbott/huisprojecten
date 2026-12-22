@@ -7,6 +7,7 @@ import { IdeeenScreen } from './screens/Ideeen';
 import { DetailScreen } from './screens/Detail';
 import { ProjectSheet, type SheetPrefill } from './screens/ProjectSheet';
 import { CompletionSheet, LevelSheet, SettingsSheet } from './screens/Sheets';
+import { SearchSheet } from './screens/Search';
 import { PairSheet } from './screens/Sync';
 
 type Tab = 'nu' | 'plan' | 'ruimtes' | 'ideeen';
@@ -18,6 +19,7 @@ export interface Nav {
   complete: (id: string) => void;
   openSettings: () => void;
   openLevel: () => void;
+  openSearch: () => void;
 }
 
 type SheetState =
@@ -26,6 +28,7 @@ type SheetState =
   | { kind: 'done'; id: string; result: CompletionResult }
   | { kind: 'settings' }
   | { kind: 'level' }
+  | { kind: 'search' }
   | { kind: 'pair'; code: string };
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
@@ -48,6 +51,7 @@ export function App() {
     complete: (id) => setSheet({ kind: 'done', id, result: completeProject(id) }),
     openSettings: () => setSheet({ kind: 'settings' }),
     openLevel: () => setSheet({ kind: 'level' }),
+    openSearch: () => setSheet({ kind: 'search' }),
   };
 
   // koppellink geopend (QR-code gescand)? Dan meteen het koppelscherm tonen.
@@ -61,6 +65,11 @@ export function App() {
   if (!loaded) return <div className="app" />;
 
   const top = stack[stack.length - 1];
+  // nog een keer op het tabblad waar je al bent: terug naar boven, zoals in iOS
+  const pickTab = (id: Tab) => {
+    if (id === tab) document.querySelector('.screen.shell')?.scrollTo({ top: 0, behavior: 'smooth' });
+    else setTab(id);
+  };
 
   return (
     <div className="app">
@@ -76,7 +85,7 @@ export function App() {
       {!top && (
         <nav className="tabbar" aria-label="Hoofdmenu">
           {TABS.map((t) => (
-            <button key={t.id} className={tab === t.id ? 'on' : ''} aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
+            <button key={t.id} className={tab === t.id ? 'on' : ''} aria-current={tab === t.id ? 'page' : undefined} onClick={() => pickTab(t.id)}>
               <Icon name={t.icon} size={26} />
               {t.label}
             </button>
@@ -89,6 +98,7 @@ export function App() {
       {sheet?.kind === 'done' && <CompletionSheet id={sheet.id} result={sheet.result} nav={nav} onClose={() => setSheet(undefined)} />}
       {sheet?.kind === 'settings' && <SettingsSheet onClose={() => setSheet(undefined)} />}
       {sheet?.kind === 'level' && <LevelSheet onClose={() => setSheet(undefined)} />}
+      {sheet?.kind === 'search' && <SearchSheet onClose={() => setSheet(undefined)} onOpen={nav.openProject} />}
       {sheet?.kind === 'pair' && <PairSheet code={sheet.code} onClose={() => setSheet(undefined)} />}
 
       <ToastHost />

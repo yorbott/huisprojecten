@@ -1,15 +1,16 @@
 import { Fragment, useEffect, useRef, useState, type TouchEvent } from 'react';
 import { chosenVariant, dueText, estimate, formatEuro, formatRange, isRecurring, nameWithRoom, pointsFor, pointsRange, repeatLabel, roomOf, whoLabel } from '../logic';
 import {
-  addQuote, addStep, chooseAlternative, reviveDue, chooseVariant, deleteProject, removeQuote, removeStep, reopenProject, setGoal, startProject, toggleStep, updateProject, useData, useDerived,
+  addQuote, chooseAlternative, reviveDue, chooseVariant, deleteProject, removeQuote, reopenProject, setGoal, startProject, updateProject, useData, useDerived,
 } from '../store';
-import { ActionSheet, formatDate, Icon, parseEuro, ProjectIcon, STATE_CHIP, STATE_LABEL, SwipeRow, toast, useClosing } from '../ui';
+import { ActionSheet, formatDate, Icon, parseEuro, ProjectIcon, STATE_CHIP, STATE_LABEL, SwipeRow, toast, useClosing, useDraft } from '../ui';
 import type { Nav } from '../App';
 import { letter, VariantsSection } from './Variants';
 import { useExperimental } from '../flags';
 import { useSyncConfig } from '../sync';
 import { QuoteSheet, validityText } from './Quote';
 import { PhotosSection } from './Photos';
+import { StepsSection } from './Steps';
 
 export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: Nav; onBack: () => void; depth?: number }) {
   const data = useData();
@@ -21,26 +22,16 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
   const [openQuote, setOpenQuote] = useState<string>();
   const me = useSyncConfig()?.name ?? '';
   const [choosing, setChoosing] = useState(false);
-  const [newStep, setNewStep] = useState('');
   const [addingQuote, setAddingQuote] = useState(false);
   const [qParty, setQParty] = useState('');
   const [qAmount, setQAmount] = useState('');
-  const [notes, setNotes] = useState(p?.notes ?? '');
+  const notes = useDraft(p?.notes ?? '', (text) => updateProject(id, { notes: text }));
   const [notesOpen, setNotesOpen] = useState(false);
   const touch = useRef<{ x: number; y: number } | null>(null);
-  const typingNotes = useRef(false);
 
   useEffect(() => {
     if (!p) onBack();
   }, [p]);
-  // past de ander de notitie aan terwijl deze pagina open staat? Dan meteen tonen (behalve als je zelf typt)
-  useEffect(() => {
-    if (p && !typingNotes.current && p.notes !== notes) setNotes(p.notes);
-  }, [p?.notes]);
-  useEffect(() => {
-    const t = window.setTimeout(() => { if (p && notes !== p.notes) updateProject(id, { notes }); }, 400);
-    return () => window.clearTimeout(t);
-  }, [notes]);
   if (!p) return null;
 
   const state = d.state[id];
@@ -58,7 +49,6 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
   // starten = kiezen: bij een keuzepunt vallen de andere alternatieven dan af
   const claim = () => { if (altGroup && !altChosen) chooseAlternative(id, id); };
   const start = () => { claim(); startProject(id); if (altGroup && !altChosen) toast('Gestart; de andere keuze valt af'); };
-  const stepsDone = p.steps.filter((s) => s.done).length;
   const waitingOn = p.deps.filter((x) => data.projects[x.id]);
   const blockers = waitingOn.filter((x) => x.kind === 'hard' && data.projects[x.id].status !== 'klaar' && !d.alt.dead.has(x.id)
     && !waitingOn.some((y) => y.kind === 'hard' && y.id !== x.id && d.alt.rootOf[y.id] === d.alt.rootOf[x.id] && data.projects[y.id].status === 'klaar'));
@@ -90,18 +80,6 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
     const t = e.changedTouches[0];
     if (t.clientX - touch.current.x > 80 && Math.abs(t.clientY - touch.current.y) < 60) close();
     touch.current = null;
-  };
-
-  // Stappen sturen het project: eerste vinkje = gestart, alle vinkjes = klaar, vinkje weg bij een klaar project = weer bezig.
-  const onToggleStep = (stepId: string) => {
-    const step = p.steps.find((x) => x.id === stepId);
-    if (!step) return;
-    const checking = !step.done;
-    toggleStep(id, stepId);
-    if (checking && state === 'beschikbaar') startProject(id);
-    if (!checking && state === 'klaar') { reopenProject(id); toast('Project staat weer op Bezig'); }
-    const allDone = p.steps.every((x) => (x.id === stepId ? checking : x.done));
-    if (checking && allDone && (state === 'beschikbaar' || state === 'bezig')) window.setTimeout(() => nav.complete(id), 450);
   };
 
   const depRow = (depId: string, sub: string, dashed?: boolean) => (
@@ -181,30 +159,7 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
           )}
         </div>
   );
-  const stappen = (
-        <div className="section">
-          <div className="section-head">
-            <span className="section-label">Stappen{p.steps.length ? ` · ${stepsDone} van ${p.steps.length}` : ''}</span>
-          </div>
-          <div className="list" style={{ overflow: 'hidden' }}>
-            {p.steps.map((s) => (
-              <SwipeRow key={s.id} actions={[{ label: 'Verwijder', onClick: () => removeStep(id, s.id) }]}>
-                <button className={`check${s.done ? ' on' : ''}`} aria-label={s.done ? `${s.title} niet klaar` : `${s.title} klaar`} onClick={() => onToggleStep(s.id)}>
-                  {s.done && <Icon name="check" size={12} stroke={3.5} />}
-                </button>
-                <span className="row-main"><span style={{ fontSize: 15, color: s.done ? 'var(--text-3)' : undefined, textDecoration: s.done ? 'line-through' : undefined }}>{s.title}</span></span>
-              </SwipeRow>
-            ))}
-            <form className="inline-add" onSubmit={(e) => { e.preventDefault(); if (newStep.trim()) { addStep(id, newStep.trim()); setNewStep(''); } }}>
-              <span style={{ color: 'var(--accent)', display: 'flex' }}><Icon name="plus" size={20} stroke={2.4} /></span>
-              <input className="text-input" style={{ fontSize: 16 }} placeholder="Stap toevoegen" value={newStep} onChange={(e) => setNewStep(e.target.value)} enterKeyHint="done" />
-            </form>
-          </div>
-          {p.steps.length === 0 && state !== 'klaar' && (
-            <span className="row-sub" style={{ padding: '0 4px', fontSize: 13 }}>Vink je de laatste stap af, dan is het project vanzelf klaar.</span>
-          )}
-        </div>
-  );
+  const stappen = <StepsSection p={p} state={state} nav={nav} />;
   // Wat je nodig hebt staat bovenaan: eerst bedenken, dan uitvoeren, dan terugkijken.
   const sections = state === 'bezig' ? ['stappen', 'fotos', 'kosten', 'ontwerp'] : state === 'klaar' ? ['fotos', 'kosten', 'ontwerp', 'stappen'] : ['ontwerp', 'kosten', 'fotos', 'stappen'];
 
@@ -329,9 +284,9 @@ export function DetailScreen({ id, nav, onBack, depth = 0 }: { id: string; nav: 
 
         <div className="section">
           <div className="section-head"><span className="section-label">Notities</span></div>
-          {notes || notesOpen ? (
+          {notes.value || notesOpen ? (
             <div className="card pad">
-              <textarea className="notes" placeholder="Maten, ideeën, links…" value={notes} onChange={(e) => setNotes(e.target.value)} autoFocus={notesOpen && !notes} onFocus={() => { typingNotes.current = true; }} onBlur={() => { typingNotes.current = false; setNotesOpen(false); if (p && notes !== p.notes) updateProject(id, { notes }); }} />
+              <textarea className="notes" placeholder="Maten, ideeën, links…" {...notes} autoFocus={notesOpen && !notes.value} onBlur={() => { notes.onBlur(); setNotesOpen(false); }} />
             </div>
           ) : (
             <button className="card pad link-btn" style={{ fontSize: 15, textAlign: 'left' }} onClick={() => setNotesOpen(true)}>Notitie toevoegen</button>

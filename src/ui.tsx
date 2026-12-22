@@ -31,6 +31,8 @@ const paths: Record<string, ReactNode> = {
   phone: <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z" />,
   mail: (<><rect x="2" y="4" width="20" height="16" rx="2" /><path d="M22 7l-10 6L2 7" /></>),
   repeat: <path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3" />,
+  grip: <path d="M4 8.5h16M4 15.5h16" />,
+  clock: (<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>),
   star: <path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z" />,
 };
 
@@ -68,6 +70,9 @@ export const EFFORT_HINT: Record<string, string> = {
   XL: 'weken, of een vakman',
 };
 
+/** Hetzelfde, maar kort genoeg voor op een kaart. */
+export const EFFORT_SHORT: Record<string, string> = { S: 'middag', M: 'weekend', L: 'weekenden', XL: 'weken' };
+
 export const IMPACT_HINT = ['', 'nauwelijks merkbaar', 'klein verschil', 'merkbaar verschil', 'groot verschil', 'merk je elke dag'];
 
 export const STATE_CHIP: Record<ProjectState, string> = {
@@ -86,15 +91,82 @@ export function useClosing(onDone: () => void, ms = 240) {
     const t = window.setTimeout(onDone, ms);
     return () => window.clearTimeout(t);
   }, [leaving]);
-  return { leaving, close: () => setLeaving(true) };
+  // eerst het invoerveld loslaten, zodat wat je net typte nog bewaard wordt
+  return { leaving, close: () => { (document.activeElement as HTMLElement | null)?.blur?.(); setLeaving(true); } };
 }
 
-export function Sheet({ children, onClose, white, top }: { children: (close: () => void) => ReactNode; onClose: () => void; white?: boolean; /** boven een andere sheet */ top?: boolean }) {
+/* ---------- Onthouden waar je was ---------- */
+
+const sticky = new Map<string, unknown>();
+/** Als useState, maar blijft bewaard als je naar een ander tabblad gaat (tot je de app sluit). */
+export function useSticky<T>(key: string, initial: T): [T, (v: T) => void] {
+  const [value, setValue] = useState<T>(() => (sticky.has(key) ? (sticky.get(key) as T) : initial));
+  return [value, (v) => { sticky.set(key, v); setValue(v); }];
+}
+
+/**
+ * Tekstveld dat zichzelf bewaart: even na het typen, bij het verlaten van het veld en als de pagina
+ * sluit. Past de ander de tekst aan, dan zie je dat meteen, behalve terwijl je zelf typt.
+ */
+export function useDraft(value: string, save: (text: string) => void, delay = 400) {
+  const [text, setText] = useState(value);
+  const ref = useRef({ text: value, saved: value, latest: value, focus: false, timer: 0, save });
+  ref.current.save = save;
+  ref.current.latest = value;
+  const flush = () => {
+    const r = ref.current;
+    window.clearTimeout(r.timer);
+    if (r.text === r.saved) return;
+    r.saved = r.text;
+    r.save(r.text);
+  };
+  const adopt = () => {
+    const r = ref.current;
+    if (r.focus || r.text !== r.saved || r.latest === r.text) return;
+    r.text = r.saved = r.latest;
+    setText(r.latest);
+  };
+  useEffect(adopt, [value]);
+  useEffect(() => flush, []);
+  return {
+    value: text,
+    onChange: (e: { target: { value: string } }) => {
+      const r = ref.current;
+      r.text = e.target.value;
+      setText(r.text);
+      window.clearTimeout(r.timer);
+      r.timer = window.setTimeout(flush, delay);
+    },
+    onFocus: () => { ref.current.focus = true; },
+    onBlur: () => { ref.current.focus = false; flush(); window.setTimeout(adopt); },
+  };
+}
+
+interface SheetProps {
+  /** `close` sluit meteen (na bewaren), `cancel` vraagt eerst of je wilt weggooien wat je invulde */
+  children: (close: () => void, cancel: () => void) => ReactNode;
+  onClose: () => void;
+  white?: boolean;
+  /** boven een andere sheet */
+  top?: boolean;
+  /** er is iets ingevuld dat bij sluiten verloren gaat: de vraag die je dan krijgt */
+  unsaved?: string;
+}
+
+export function Sheet({ children, onClose, white, top, unsaved }: SheetProps) {
   const { leaving, close } = useClosing(onClose);
+  const [asking, setAsking] = useState(false);
+  const cancel = () => {
+    if (!unsaved) { close(); return; }
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    setAsking(true);
+  };
   const sheetRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
-  const closeRef = useRef(close);
-  closeRef.current = close;
+  const cancelRef = useRef(cancel);
+  cancelRef.current = cancel;
+  const unsavedRef = useRef(unsaved);
+  unsavedRef.current = unsaved;
 
   // Naar beneden vegen om te sluiten, zoals in iOS: vanaf de hendel en de kop altijd,
   // vanuit de inhoud alleen als die helemaal bovenaan staat.
@@ -140,15 +212,17 @@ export function Sheet({ children, onClose, white, top }: { children: (close: () 
     const onEnd = () => {
       if (state !== 'drag') { state = 'idle'; return; }
       state = 'idle';
-      if (dy > el.offsetHeight * 0.3 || (speed > 0.5 && dy > 30)) {
+      const far = dy > el.offsetHeight * 0.3 || (speed > 0.5 && dy > 30);
+      if (far && !unsavedRef.current) {
         el.style.transition = 'transform 0.24s cubic-bezier(0.3, 0, 0.8, 0.6)';
         el.style.transform = 'translateY(100%)';
         if (bd) { bd.style.transition = 'opacity 0.24s'; bd.style.opacity = '0'; }
-        closeRef.current();
+        cancelRef.current();
       } else {
         el.style.transition = 'transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1)';
         el.style.transform = 'translateY(0)';
         if (bd) { bd.style.transition = 'opacity 0.35s'; bd.style.opacity = '1'; }
+        if (far) cancelRef.current(); // eerst vragen; de sheet veert intussen terug
       }
     };
     el.addEventListener('touchstart', onStart, { passive: true });
@@ -165,11 +239,15 @@ export function Sheet({ children, onClose, white, top }: { children: (close: () 
 
   return (
     <>
-      <div ref={backdropRef} className={`sheet-backdrop${top ? ' top' : ''}${leaving ? ' leaving' : ''}`} onClick={close} />
+      <div ref={backdropRef} className={`sheet-backdrop${top ? ' top' : ''}${leaving ? ' leaving' : ''}`} onClick={cancel} />
       <div ref={sheetRef} className={`sheet${white ? ' white' : ''}${top ? ' top' : ''}${leaving ? ' leaving' : ''}`} role="dialog" aria-modal="true">
         <div className="sheet-grabber"><span /></div>
-        {children(close)}
+        {children(close, cancel)}
       </div>
+      {asking && (
+        <ActionSheet over title={unsaved} cancelLabel="Verder invullen" onClose={() => setAsking(false)}
+          actions={[{ label: 'Weggooien', destructive: true, onClick: close }]} />
+      )}
     </>
   );
 }
@@ -180,12 +258,12 @@ export interface Action {
   destructive?: boolean;
 }
 
-export function ActionSheet({ actions, onClose, title }: { actions: Action[]; onClose: () => void; title?: string }) {
+export function ActionSheet({ actions, onClose, title, cancelLabel = 'Annuleer', over }: { actions: Action[]; onClose: () => void; title?: string; cancelLabel?: string; /** boven een open sheet */ over?: boolean }) {
   const { leaving, close } = useClosing(onClose, 200);
   return (
     <>
-      <div className={`sheet-backdrop${leaving ? ' leaving' : ''}`} onClick={close} />
-      <div className="action-sheet" style={leaving ? { animation: 'sheet-down 0.2s ease-in forwards' } : undefined}>
+      <div className={`sheet-backdrop${over ? ' over' : ''}${leaving ? ' leaving' : ''}`} onClick={close} />
+      <div className={`action-sheet${over ? ' over' : ''}`} role="dialog" aria-modal="true" aria-label={title} style={leaving ? { animation: 'sheet-down 0.2s ease-in forwards' } : undefined}>
         <div className="action-group">
           {title && <div className="action-title">{title}</div>}
           {actions.map((a) => (
@@ -195,7 +273,7 @@ export function ActionSheet({ actions, onClose, title }: { actions: Action[]; on
           ))}
         </div>
         <div className="action-group">
-          <button className="bold" onClick={close}>Annuleer</button>
+          <button className="bold" onClick={close}>{cancelLabel}</button>
         </div>
       </div>
     </>
@@ -205,23 +283,31 @@ export function ActionSheet({ actions, onClose, title }: { actions: Action[]; on
 interface ToastMsg { text: string; action?: { label: string; onClick: () => void }; key: number }
 let toastSetter: ((s: ToastMsg | undefined) => void) | undefined;
 let toastKey = 0;
-/** Korte melding onderin. Met een actie (zoals Herstel) blijft hij wat langer staan. */
+let toastNow: ToastMsg | undefined;
+let toastNext: ToastMsg | undefined;
+const showToast = (m: ToastMsg | undefined) => { toastNow = m; toastSetter?.(m); };
+/**
+ * Korte melding onderin. Met een actie (zoals Herstel) blijft hij wat langer staan; een gewone melding
+ * (bijvoorbeeld dat de ander iets aanpaste) wacht dan even, zodat je Herstel niet kwijtraakt.
+ */
 export function toast(text: string, action?: { label: string; onClick: () => void }) {
-  toastSetter?.({ text, action, key: ++toastKey });
+  const m = { text, action, key: ++toastKey };
+  if (toastNow?.action && !action) toastNext = m; else showToast(m);
 }
 export function ToastHost() {
   const [msg, setMsg] = useState<ToastMsg>();
   toastSetter = setMsg;
+  const done = () => { const next = toastNext; toastNext = undefined; showToast(next); };
   useEffect(() => {
     if (!msg) return;
-    const t = window.setTimeout(() => setMsg(undefined), msg.action ? 6000 : 2200);
+    const t = window.setTimeout(done, msg.action ? 6000 : 2200);
     return () => window.clearTimeout(t);
   }, [msg]);
   if (!msg) return null;
   return (
     <div key={msg.key} className={`toast${msg.action ? ' with-action' : ''}`} role="status">
       <span>{msg.text}</span>
-      {msg.action && <button className="toast-action" onClick={() => { msg.action!.onClick(); setMsg(undefined); }}>{msg.action.label}</button>}
+      {msg.action && <button className="toast-action" onClick={() => { const { onClick } = msg.action!; done(); onClick(); }}>{msg.action.label}</button>}
     </div>
   );
 }
@@ -361,6 +447,13 @@ export function ScreenShell({ title, subtitle, left, right, children }: { title:
       if (spacer.offsetHeight !== need) spacer.style.height = `${need}px`;
     };
     pad();
+    // terug op dit tabblad? Dan verder waar je was
+    const scrollKey = `scroll:${title}`;
+    const back = sticky.get(scrollKey) as number | undefined;
+    if (back) el.scrollTop = back;
+    onScroll();
+    const remember = () => { sticky.set(scrollKey, Math.max(0, el.scrollTop)); };
+    el.addEventListener('scroll', remember, { passive: true });
     let lastH = el.scrollHeight;
     const ro = new ResizeObserver(() => {
       pad();
@@ -375,7 +468,7 @@ export function ScreenShell({ title, subtitle, left, right, children }: { title:
     });
     for (const child of Array.from(el.children)) if (child !== spacer) ro.observe(child);
     ro.observe(el);
-    return () => { el.removeEventListener('scroll', onScroll); window.removeEventListener('resize', measure); ro.disconnect(); };
+    return () => { el.removeEventListener('scroll', onScroll); el.removeEventListener('scroll', remember); window.removeEventListener('resize', measure); ro.disconnect(); };
   }, [title]);
 
   return (

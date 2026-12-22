@@ -130,6 +130,8 @@ export interface Idea {
   id: string;
   text: string;
   createdAt: number;
+  /** wanneer de tekst voor het laatst veranderde, voor het samenvoegen */
+  at?: number;
 }
 
 export interface AppData {

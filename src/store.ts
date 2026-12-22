@@ -244,17 +244,28 @@ function addRoom(rooms: string[], room: string) {
 type Item = { id: string; at?: number };
 const sameItem = (a: Item, b: Item) => JSON.stringify({ ...a, at: 0 }) === JSON.stringify({ ...b, at: 0 });
 
-/** Geeft gewijzigde stukken in een lijst een eigen tijd, en onthoudt wat er is weggehaald. */
-function stampLists(cur: Project, patch: Partial<Project>, now: number): Partial<Project> {
-  const out: Record<string, unknown> = { ...patch };
+/**
+ * Houdt alleen over wat echt anders is. Zo krijgt een veld dat je niet aanraakte geen nieuwe tijd,
+ * en kan het dus ook geen wijziging van de ander overschrijven. Gewijzigde stukken in een lijst
+ * krijgen een eigen tijd, en wat er is weggehaald wordt onthouden.
+ */
+function onlyChanges(cur: Project, patch: Partial<Project>, now: number): Partial<Project> {
+  const out: Record<string, unknown> = {};
+  const lists = new Set<string>(LIST_KEYS);
+  for (const [k, v] of Object.entries(patch)) {
+    const old = (cur as unknown as Record<string, unknown>)[k];
+    if (!lists.has(k) && v !== old && JSON.stringify(v) !== JSON.stringify(old)) out[k] = v;
+  }
   let removed = cur.removed;
   for (const k of LIST_KEYS) {
     if (!(k in patch)) continue;
-    const before = new Map(((cur as unknown as Record<string, Item[] | undefined>)[k] ?? []).map((it) => [it.id, it]));
+    const old = (cur as unknown as Record<string, Item[] | undefined>)[k] ?? [];
+    const before = new Map(old.map((it) => [it.id, it]));
     const list = ((patch as unknown as Record<string, Item[] | undefined>)[k] ?? []).map((it) => {
-      const old = before.get(it.id);
-      return old && sameItem(old, it) ? { ...it, at: old.at } : { ...it, at: now };
+      const prev = before.get(it.id);
+      return prev && sameItem(prev, it) ? prev : { ...it, at: now };
     });
+    if (list.length === old.length && list.every((it, i) => it === old[i])) continue;
     for (const id of before.keys()) if (!list.some((it) => it.id === id)) removed = { ...removed, [id]: now };
     out[k] = list;
   }
@@ -266,8 +277,9 @@ export function updateProject(id: string, patch: Partial<Project>) {
   const cur = data.projects[id];
   if (!cur) return;
   const now = clock();
-  const withLists = stampLists(cur, patch, now);
-  const full = actor ? { ...withLists, updatedBy: actor } : withLists;
+  const changes = onlyChanges(cur, patch, now);
+  if (!Object.keys(changes).length) return;
+  const full = actor ? { ...changes, updatedBy: actor } : changes;
   const next = { ...cur, ...full, updatedAt: now, fieldTimes: stamp(Object.keys(full), cur.fieldTimes, now) };
   commit({ ...data, projects: { ...data.projects, [id]: next }, rooms: addRoom(data.rooms, next.room) });
 }
@@ -424,9 +436,36 @@ export function toggleStep(id: string, stepId: string) {
   updateProject(id, { steps: p.steps.map((s) => (s.id === stepId ? { ...s, done: !s.done } : s)) });
 }
 
-export function removeStep(id: string, stepId: string) {
+export function renameStep(id: string, stepId: string, title: string) {
   const p = data.projects[id];
+  if (!p || !title.trim()) return; // leeg gemaakt? dan blijft de oude naam staan
+  updateProject(id, { steps: p.steps.map((s) => (s.id === stepId ? { ...s, title: title.trim() } : s)) });
+}
+
+/** Zet een stap op een andere plek in de lijst. */
+export function moveStep(id: string, stepId: string, to: number) {
+  const p = data.projects[id];
+  const from = p?.steps.findIndex((s) => s.id === stepId) ?? -1;
+  if (from < 0) return;
+  const steps = [...p.steps];
+  const [step] = steps.splice(from, 1);
+  steps.splice(Math.max(0, Math.min(steps.length, to)), 0, step);
+  updateProject(id, { steps });
+}
+
+/** Verwijdert een stap. Geeft een functie terug om hem op dezelfde plek terug te zetten. */
+export function removeStep(id: string, stepId: string): () => void {
+  const p = data.projects[id];
+  const index = p.steps.findIndex((s) => s.id === stepId);
+  const step = p.steps[index];
   updateProject(id, { steps: p.steps.filter((s) => s.id !== stepId) });
+  return () => {
+    const cur = data.projects[id];
+    if (!step || !cur || cur.steps.some((s) => s.id === stepId)) return;
+    const steps = [...cur.steps];
+    steps.splice(Math.min(index, steps.length), 0, step);
+    updateProject(id, { steps });
+  };
 }
 
 export function addQuote(id: string, party: string, amount: number) {
@@ -553,8 +592,26 @@ export function addIdea(text: string) {
   commit({ ...data, ideas: [idea, ...data.ideas] });
 }
 
-export function removeIdea(id: string) {
-  commit({ ...data, ideas: data.ideas.filter((i) => i.id !== id), tombstones: { ...data.tombstones, [id]: clock() } });
+export function updateIdea(id: string, text: string) {
+  const cur = data.ideas.find((i) => i.id === id);
+  if (!cur || !text.trim() || text.trim() === cur.text) return;
+  commit({ ...data, ideas: data.ideas.map((i) => (i.id === id ? { ...i, text: text.trim(), at: clock() } : i)) });
+}
+
+/** Verwijdert een idee. Geeft een functie terug om het terug te zetten. */
+export function removeIdea(id: string): () => void {
+  const idea = data.ideas.find((i) => i.id === id);
+  if (!idea) return () => {};
+  commit({ ...data, ideas: data.ideas.filter((i) => i.id !== id), tombstones: { ...data.tombstones, [id]: Math.max(clock(), idea.at ?? 0) } });
+  return () => restoreIdeas([idea]);
+}
+
+/** Zet ideeën terug als nieuwste versie, zodat ook de andere telefoon ze terugkrijgt. */
+function restoreIdeas(list: Idea[]) {
+  const tombstones = { ...data.tombstones };
+  const back = list.filter((i) => !data.ideas.some((x) => x.id === i.id)).map((i) => ({ ...i, at: Math.max(clock(), (tombstones[i.id] ?? 0) + 1) }));
+  for (const i of back) delete tombstones[i.id];
+  commit({ ...data, ideas: [...back, ...data.ideas].sort((a, b) => b.createdAt - a.createdAt), tombstones });
 }
 
 /** Vervangt lokale foto's door hun pad in de gedeelde opslag (zelfde foto, dus geen nieuwe wijziging). */
@@ -599,7 +656,12 @@ export function setHideDone(value: boolean) {
 
 /* ---------- Back-up ---------- */
 
-export function replaceAll(next: AppData) {
+/**
+ * Vervangt alles wat in de app staat (voorbeeldhuis, back-up, wissen).
+ * Geeft een functie terug om het ongedaan te maken; wat er intussen van de ander bij kwam, blijft dan staan.
+ */
+export function replaceAll(next: AppData): () => void {
+  const before = data;
   const now = clock();
   const n = normalize(next);
   const tombstones = { ...data.tombstones, ...n.tombstones };
@@ -610,7 +672,14 @@ export function replaceAll(next: AppData) {
     delete tombstones[id];
     projects[id] = { ...p, updatedAt: now, fieldTimes: stamp(Object.keys(p).filter((k) => k !== 'fieldTimes'), undefined, now) };
   }
-  commit({ ...n, projects, tombstones, goalAt: now });
+  const ideas = n.ideas.map((i) => ({ ...i, at: now }));
+  for (const i of ideas) delete tombstones[i.id];
+  commit({ ...n, projects, ideas, tombstones, goalAt: now, budgetsAt: now });
+  return () => {
+    const later = Object.fromEntries(Object.entries(data.projects).filter(([id]) => !projects[id]));
+    const laterIdeas = data.ideas.filter((i) => !ideas.some((x) => x.id === i.id) && !before.ideas.some((x) => x.id === i.id));
+    replaceAll({ ...before, projects: { ...later, ...before.projects }, ideas: [...before.ideas, ...laterIdeas] });
+  };
 }
 
 /* ---------- Ruimtes ---------- */
@@ -650,11 +719,7 @@ export function restoreBackup(text: string): number | undefined {
     const missing = Object.values(backup.projects).filter((p) => !data.projects[p.id]);
     const ideas = backup.ideas.filter((i) => !data.ideas.some((x) => x.id === i.id));
     if (missing.length) restoreProjects(missing);
-    if (ideas.length) {
-      const tombstones = { ...data.tombstones };
-      for (const i of ideas) delete tombstones[i.id];
-      commit({ ...data, ideas: [...ideas, ...data.ideas], tombstones });
-    }
+    if (ideas.length) restoreIdeas(ideas);
     return missing.length;
   } catch {
     return undefined;
@@ -665,13 +730,12 @@ export function exportJson(): string {
   return JSON.stringify(data, null, 2);
 }
 
-export function importJson(text: string): boolean {
+/** Leest een back-upbestand, zonder er al iets mee te doen. */
+export function readBackup(text: string): AppData | undefined {
   try {
     const parsed = JSON.parse(text) as AppData;
-    if (parsed.version !== 1 || typeof parsed.projects !== 'object') return false;
-    replaceAll(parsed);
-    return true;
+    return parsed.version === 1 && parsed.projects && typeof parsed.projects === 'object' ? normalize(parsed) : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }

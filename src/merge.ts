@@ -77,8 +77,13 @@ export function mergeData(local: AppData, remote: AppData | undefined): AppData 
     projects[id] = merged;
   }
 
+  // per idee wint de nieuwste tekst; verwijderd blijft verwijderd, tenzij het daarna is hersteld of aangepast
   const ideaMap = new Map<string, Idea>();
-  for (const i of [...(remote.ideas ?? []), ...local.ideas]) if (!tombstones[i.id]) ideaMap.set(i.id, i);
+  for (const i of [...(remote.ideas ?? []), ...local.ideas]) {
+    if (tombstones[i.id] && tombstones[i.id] >= (i.at ?? 0)) continue;
+    const cur = ideaMap.get(i.id);
+    if (!cur || (i.at ?? 0) >= (cur.at ?? 0)) ideaMap.set(i.id, i);
+  }
   const ideas = [...ideaMap.values()].sort((x, y) => y.createdAt - x.createdAt);
 
   const remoteGoalNewer = (remote.goalAt ?? 0) > (local.goalAt ?? 0);

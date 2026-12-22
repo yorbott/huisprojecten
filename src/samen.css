@@ -144,3 +144,37 @@
 .search-field { flex: 1; border: 0; outline: 0; background: none; font: inherit; font-size: 17px; color: var(--text); min-width: 0; -webkit-appearance: none; appearance: none; }
 .search-field::-webkit-search-cancel-button { display: none; }
 .search-clear { width: 18px; height: 18px; border-radius: 9px; border: 0; padding: 0; background: var(--text-3); color: var(--bg); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+
+/* ---------- Boven een open sheet ---------- */
+.sheet-backdrop.over { z-index: 55; }
+.action-sheet.over { z-index: 56; }
+
+/* ---------- Nu: doel en volgende stap ---------- */
+.eyebrow { font-weight: 600; letter-spacing: 0.3px; text-transform: uppercase; }
+.card-main { display: flex; align-items: center; gap: 12px; width: 100%; padding: 0; background: none; border: 0; text-align: left; font-size: inherit; color: inherit; }
+.card-main.column { flex-direction: column; align-items: stretch; gap: 8px; }
+.goal-now { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 35%, transparent); }
+.goal-now .card-main { padding: 14px; }
+.goal-next { display: flex; align-items: center; gap: 12px; width: calc(100% - 28px); min-height: 48px; margin: 0 14px; padding: 9px 0 9px 5px; background: none; border: 0; border-top: 1px solid var(--sep); text-align: left; font-size: inherit; color: inherit; }
+.next-label { color: var(--text-2); }
+.next-step { display: flex; align-items: center; gap: 4px; margin: 0 0 -8px -10px; }
+.next-check { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex-shrink: 0; padding: 0; background: none; border: 0; cursor: pointer; }
+.hint { text-align: left; }
+.hint svg { flex-shrink: 0; }
+.hint.grey { color: var(--text-2); }
+
+/* ---------- Stappen: afvinken en bewerken ---------- */
+.head-btn { font-size: 15px; padding: 4px 0 4px 16px; margin: -4px 0; }
+.step-title { flex: 1; min-width: 0; min-height: 24px; padding: 0; background: none; border: 0; text-align: left; font-size: 15px; cursor: pointer; transition: color 0.2s; }
+.step-title.done { color: var(--text-3); text-decoration: line-through; }
+.step-edit { position: relative; gap: 4px; padding: 0; background: var(--card); }
+.step-edit.lifted { z-index: 2; border-bottom-color: transparent; border-radius: 10px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18); }
+.step-del, .step-grip { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex-shrink: 0; padding: 0; background: none; border: 0; cursor: pointer; }
+.step-del { margin-left: -12px; color: var(--red); }
+.step-grip { margin-right: -12px; color: var(--text-3); touch-action: none; cursor: grab; }
+.inline-add.after { border-top: 1px solid var(--sep); }
+
+/* ---------- Ideeën en Meer details ---------- */
+.idea-text { flex: 1; min-width: 0; padding: 0; background: none; border: 0; text-align: left; font-size: inherit; color: inherit; }
+button.idea-make { padding: 10px 0 10px 8px; background: none; border: 0; cursor: pointer; }
+.more-btn { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; text-align: left; font-size: inherit; }
