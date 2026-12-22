@@ -25,7 +25,7 @@ De app werkt daarna vanzelf bij: na elke wijziging, bij het openen en elke 45 se
 ## Wat zit erin (versie 0.1)
 
 - **Nu**: je doel met de volgende stap, huis-level, wat er bezig is (de volgende stap vink je daar meteen af) en wat je nu kunt doen (beste keuze eerst), te filteren op tijd: een middag, een weekend of langer
-- **Plan**: trajecten met stap X van Y, losse klussen, doel met de route ernaartoe en de kosten daarvan, plus de impact/moeite-matrix
+- **Plan**: trajecten met stap X van Y, losse klussen, doel met de route ernaartoe (met één advies voor de volgende stap) en de kosten daarvan, plus de impact/moeite-matrix
 - **Project**: eigen icoon (vanzelf gekozen op naam en ruimte), ontwerp met varianten (foto's, voordelen, nadelen, kosten), kosten (schatting, offertes, werkelijk), afhankelijkheden (moet eerst / liever eerst), stappen (hernoemen, verslepen, verwijderen) en notities
 - **Zoeken** vanaf Nu, Plan en Ruimtes: in namen, notities, stappen, offertes en varianten
 - **Afronden**: punten, wat er vrijkomt en de werkelijke kosten

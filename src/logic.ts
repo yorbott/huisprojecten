@@ -533,13 +533,40 @@ export function waitingFor(p: Project, projects: Record<string, Project>, d: Der
 /** "Leidingwerk en Tegels of Beton", voor in een zin. */
 export const waitingText = (groups: string[][], projects: Record<string, Project>) => groups.map((g) => g.map((i) => nameWithRoom(projects[i])).join(' of ')).join(' en ');
 
+/**
+ * Het beste om nu te doen: waar je al mee bezig bent, anders wat niet liever op iets anders wacht,
+ * en daarna wat het meeste oplevert voor het minste werk (dezelfde telling als 'Beste keuze eerst' op Nu).
+ */
+export function nextStep(ids: string[], data: AppData, d: Derived): string | undefined {
+  const { projects } = data;
+  const busy = (id: string) => Number(d.state[id] === 'bezig');
+  const rather = (id: string) => Number(projects[id].deps.some((x) => x.kind === 'soft' && projects[x.id] && projects[x.id].status !== 'klaar' && !d.alt.dead.has(x.id)));
+  return ids.filter((i) => d.state[i] === 'beschikbaar' || d.state[i] === 'bezig')
+    .sort((a, b) => busy(b) - busy(a) || rather(a) - rather(b) || bestScore(projects[b], d, projects) - bestScore(projects[a], d, projects))[0];
+}
+
+/** Hoort dit project bij een keuzepunt waarin je nog moet kiezen? Dan alle opties die nu kunnen. */
+export function openChoice(id: string | undefined, d: Derived): string[] | undefined {
+  if (!id || d.state[id] !== 'beschikbaar' || d.alt.chosen[d.alt.rootOf[id]]) return undefined;
+  const options = d.alt.members[d.alt.rootOf[id]]?.filter((m) => d.state[m] === 'beschikbaar');
+  return options && options.length > 1 ? options : undefined;
+}
+
+/** De volgende stap in woorden: Bezig, Kies of Volgende. `room` = ruimte die al duidelijk is. */
+export function nextInWords(nextId: string, data: AppData, d: Derived, room?: string): { word: string; name: string } {
+  const name = (id: string) => (data.projects[id].room === room ? data.projects[id].title : nameWithRoom(data.projects[id]));
+  const choice = openChoice(nextId, d);
+  if (choice) return { word: 'Kies', name: choice.map(name).join(' of ') };
+  return { word: d.state[nextId] === 'bezig' ? 'Bezig' : 'Volgende', name: name(nextId) };
+}
+
 /** Waar je staat op weg naar je doel. Leeg zonder doel, of als het doel al klaar is of afviel. */
 export function goalInfo(data: AppData, d: Derived) {
   const goal = data.goalId ? data.projects[data.goalId] : undefined;
   if (!goal || goal.status === 'klaar' || d.state[goal.id] === 'afgevallen') return undefined;
   return {
     goal,
-    nextId: d.routeSteps.find((i) => d.state[i] === 'beschikbaar' || d.state[i] === 'bezig'),
+    nextId: nextStep(d.routeSteps, data, d),
     left: countSteps([...d.route], d),
     total: countSteps(d.routeSteps, d),
     done: d.routeSteps.filter((i) => data.projects[i].status === 'klaar').length,

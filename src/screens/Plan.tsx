@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { dueText, effortOf, estimate, formatRange, goalInfo, impactOf, isRecurring, nameWithRoom, repeatLabel, waitingFor, waitingText, pendingChoice, roomOf, variantEstimate, type Derived, type Traject } from '../logic';
+import { dueText, effortOf, estimate, formatRange, goalInfo, impactOf, isRecurring, nameWithRoom, nextInWords, openChoice, repeatLabel, waitingFor, waitingText, pendingChoice, roomOf, variantEstimate, type Derived, type Traject } from '../logic';
 import { renameRoom, setGoal, setHideDone, useData, useDerived, useHideDone } from '../store';
 import type { AppData, Effort } from '../types';
 import { letter } from './Variants';
@@ -126,8 +126,8 @@ function RouteCard({ nav }: { nav: Nav }) {
   const t = d.trajecten.find((x) => x.id === d.trajectOf[goal.id]);
   const ids = t ? t.all : [goal.id];
   const room = t ? t.name.replace(/-traject( \d+)?$/, '') : goal.room;
-  const next = nextId ? data.projects[nextId] : undefined;
-  const nextText = next ? `${d.state[nextId!] === 'bezig' ? 'Bezig' : 'Volgende'}: ${next.room === room ? next.title : nameWithRoom(next)}` : 'Wacht op een ander project';
+  const words = nextId ? nextInWords(nextId, data, d, room) : undefined;
+  const nextText = words ? `${words.word}: ${words.name}` : 'Wacht op een ander project';
   return (
     <div className="card traject-card doel-card">
       <button className="traject-head tappable" onClick={() => setOpen(!open)} aria-expanded={open}>
@@ -203,9 +203,8 @@ function TrajectCard({ t, nav }: { t: Traject; nav: Nav }) {
   // ruimte alleen noemen als die afwijkt van waar het traject naar heet
   const inTraject = (i: string) => (t.name.startsWith(data.projects[i].room) ? data.projects[i].title : nameWithRoom(data.projects[i]));
   // staat de volgende stap bij een keuzepunt waarin nog niet gekozen is? Dan is de volgende stap: kiezen
-  const choice = next && d.state[next] === 'beschikbaar' && d.alt.members[d.alt.rootOf[next]] && !d.alt.chosen[d.alt.rootOf[next]]
-    ? d.alt.members[d.alt.rootOf[next]].filter((m) => d.state[m] === 'beschikbaar') : undefined;
-  const nextText = choice && choice.length > 1
+  const choice = openChoice(next, d);
+  const nextText = choice
     ? `Kies: ${choice.map((m) => inTraject(m)).join(' of ')}`
     : next ? `${d.state[next] === 'bezig' ? 'Bezig' : 'Kan nu'}: ${inTraject(next)}` : 'Wacht op een ander project';
   // een afgerond traject is alleen zichtbaar als het filter uit staat; dan alles tonen
@@ -389,6 +388,15 @@ function ProjectTree({ ids, room, nav, goalId, nextId }: { ids: string[]; /** ru
       orPills.push({ key: `${a}-${b}`, x: (x1 + x2) / 2, y: top(r) + NODE_H / 2, x1, x2 });
     }
   });
+  // in de boom van je doel: wat je nu kunt doen, met één advies
+  const choice = openChoice(nextId, d);
+  const tagFor = (id: string): { text: string; tone?: 'busy' | 'also' } | undefined => {
+    if (!goalId || id === goalId) return undefined; // het doel heeft zijn eigen label
+    if (d.state[id] === 'bezig') return { text: 'Bezig', tone: 'busy' };
+    if (choice?.includes(id)) return { text: 'Kies' };
+    if (id === nextId) return { text: 'Volgende' };
+    return d.state[id] === 'beschikbaar' ? { text: 'Kan ook', tone: 'also' } : undefined;
+  };
   // breder dan het scherm? Begin dan in het midden, je kunt opzij vegen
   const scrollRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { const el = scrollRef.current; if (el) el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2; }, [width]);
@@ -409,12 +417,13 @@ function ProjectTree({ ids, room, nav, goalId, nextId }: { ids: string[]; /** ru
           {ids.map((id) => {
             const p = data.projects[id];
             const st = d.state[id];
+            const tag = tagFor(id);
             const chosen = d.alt.chosen[d.alt.rootOf[id]] === id && !!d.alt.members[d.alt.rootOf[id]] && st !== 'klaar';
             return (
-              <button key={id} className={`tree-node ${st}${chosen ? ' chosen' : ''}${id === goalId ? ' goal' : ''}`} style={{ left: X(id) - NODE_W / 2, top: top(rowOf[id]), width: NODE_W, height: NODE_H }} onClick={() => nav.openProject(id)} aria-label={`${p.title}, ${STATE_LABEL[st]}`}>
+              <button key={id} className={`tree-node ${st}${chosen ? ' chosen' : ''}${id === goalId ? ' goal' : ''}`} style={{ left: X(id) - NODE_W / 2, top: top(rowOf[id]), width: NODE_W, height: NODE_H }} onClick={() => nav.openProject(id)} aria-label={[p.title, STATE_LABEL[st], tag && tag.text !== STATE_LABEL[st] ? tag.text : ''].filter(Boolean).join(', ')}>
                 <ProjectIcon p={p} size={30} state={st} />
                 {id === goalId && <span className="tree-tag"><Icon name="flag" size={10} stroke={2.8} />Doel</span>}
-                {id === nextId && id !== goalId && <span className="tree-tag">Volgende</span>}
+                {tag && <span className={`tree-tag${tag.tone ? ` ${tag.tone}` : ''}`}>{tag.text}</span>}
                 {roomOf(p) && p.room !== room && <span className="room">{p.room}</span>}
                 <span className="t">{p.title}</span>
               </button>

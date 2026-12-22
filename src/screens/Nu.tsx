@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { bestScore, effortOf, estimate, formatRange, goalInfo, isForMe, isRecurring, nameWithRoom, pendingChoice, repeatLabel, roomOf, timeSlots, whoLabel, type Derived, type TimeSlot } from '../logic';
+import { bestScore, effortOf, estimate, formatRange, goalInfo, isForMe, isRecurring, nameWithRoom, nextInWords, pendingChoice, repeatLabel, roomOf, timeSlots, whoLabel, type Derived, type TimeSlot } from '../logic';
 import { dismissUnlock, getActor, replaceAll, useData, useDerived } from '../store';
 import { useSyncConfig, useSyncStatus } from '../sync';
 import { BudgetCard, BudgetSheet } from './Budget';
@@ -54,6 +54,7 @@ function GoalCard({ nav }: { nav: Nav }) {
   const { goal, nextId, left, total, done } = info;
   // is het doel zelf aan de beurt, dan zegt de regel erboven genoeg
   const next = nextId && nextId !== goal.id ? data.projects[nextId] : undefined;
+  const words = next && nextInWords(next.id, data, d, goal.room);
   return (
     <div className="card goal-now">
       <button className="card-main tappable" onClick={() => nav.openProject(goal.id)}>
@@ -67,10 +68,10 @@ function GoalCard({ nav }: { nav: Nav }) {
           <span className="progress"><span style={{ display: 'block', height: '100%', borderRadius: 3, background: 'var(--accent)', width: `${total ? (done / total) * 100 : 0}%` }} /></span>
         </span>
       </button>
-      {next && (
+      {next && words && (
         <button className="goal-next tappable" onClick={() => nav.openProject(next.id)}>
           <ProjectIcon p={next} size={26} />
-          <span className="row-main" style={{ fontSize: 15 }}><span><span className="next-label">{d.state[next.id] === 'bezig' ? 'Bezig: ' : 'Volgende: '}</span>{next.room === goal.room ? next.title : nameWithRoom(next)}</span></span>
+          <span className="row-main" style={{ fontSize: 15 }}><span><span className="next-label">{words.word}: </span>{words.name}</span></span>
           <span className="chev"><Icon name="chevronRight" size={16} stroke={2.5} /></span>
         </button>
       )}

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mergeData } from '../src/merge';
-import { budgetInfo, derive, expectedCost, goalInfo, timeSlots, waitingFor, waitingText } from '../src/logic';
+import { budgetInfo, derive, expectedCost, goalInfo, nextInWords, openChoice, timeSlots, waitingFor, waitingText } from '../src/logic';
 import { parseEuro } from '../src/ui';
 import { sampleData } from '../src/sample';
 import {
@@ -256,4 +256,26 @@ test('een gekozen offerte is na Herstel weer gekozen', () => {
   undo();
   assert.equal(getData().projects[id].chosenQuoteId, a.id);
   assert.deepEqual(getData().projects[id].quotes.map((q) => q.party), ['A', 'B']);
+});
+
+test('de volgende stap naar je doel is het beste advies, niet de eerste in het alfabet', () => {
+  type P = AppData['projects'][string];
+  const p = (id: string, title: string, extra: Partial<P> = {}): P => ({ id, title, room: 'Badkamer', status: 'open', deps: [], quotes: [], steps: [], notes: '', variants: [], createdAt: 1, updatedAt: 1, ...extra });
+  const words = (...list: P[]) => {
+    const ids = list.map((x) => x.id);
+    const data: AppData = { version: 1, rooms: [], ideas: [], goalId: 'doel', projects: Object.fromEntries([...list, p('doel', 'Doel', { deps: ids.map((id) => ({ id, kind: 'hard' as const })) })].map((x) => [x.id, x])) };
+    const d = derive(data);
+    const next = goalInfo(data, d)!.nextId!;
+    const w = nextInWords(next, data, d, 'Badkamer');
+    return `${w.word}: ${w.name}${openChoice(next, d) ? ' (keuze)' : ''}`;
+  };
+  const verven = p('a', 'Verven', { effort: 'S', impact: 5 });
+  const afvoer = p('b', 'Afvoer', { effort: 'XL', impact: 1 });
+  assert.equal(words(afvoer, verven), 'Volgende: Verven');
+  // 'liefst eerst' gaat voor, ook als het andere meer oplevert
+  assert.equal(words(afvoer, { ...verven, deps: [{ id: 'b', kind: 'soft' }] }), 'Volgende: Afvoer');
+  // waar je al mee bezig bent gaat altijd voor
+  assert.equal(words({ ...afvoer, status: 'bezig' }, verven), 'Bezig: Afvoer');
+  // nog kiezen tussen twee alternatieven
+  assert.equal(words(verven, { ...afvoer, alternativeOf: 'a' }), 'Kies: Verven of Afvoer (keuze)');
 });
