@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import { addStep, getData, moveStep, removeStep, renameStep, reopenProject, startProject, toggleStep } from '../store';
 import type { Project, ProjectState, Step } from '../types';
 import { Icon, SwipeRow, toast, useDraft } from '../ui';
@@ -44,9 +44,37 @@ function EditRow({ p, step, focus, onGrab, onMove, onDone, style, lifted }: {
   );
 }
 
+/**
+ * Veld om een stap toe te voegen. Wat je typt wordt altijd een stap: met enter, maar ook als je ernaast tikt,
+ * teruggaat of de app sluit. Zo raakt er niets kwijt en hoef je niet te weten dat enter nodig is.
+ */
+function NewStep({ id, first }: { id: string; first: boolean }) {
+  const [text, setText] = useState('');
+  const latest = useRef('');
+  const timer = useRef<number>(undefined);
+  const type = (v: string) => { latest.current = v; setText(v); };
+  const add = () => {
+    window.clearTimeout(timer.current);
+    const title = latest.current.trim();
+    type('');
+    if (title) addStep(id, title);
+  };
+  const onBlur = (e: FocusEvent) => {
+    // tikte je op iets eronder, dan mag dat niet wegschuiven onder je vinger: eerst de tik, dan de nieuwe regel
+    if (e.nativeEvent.isTrusted) timer.current = window.setTimeout(add, 150);
+    else add(); // de app gaat naar de achtergrond (zie main.tsx): nu meteen
+  };
+  useEffect(() => () => { window.clearTimeout(timer.current); if (latest.current.trim()) addStep(id, latest.current.trim()); }, []);
+  return (
+    <form className={`inline-add${first ? '' : ' after'}`} onSubmit={(e: FormEvent) => { e.preventDefault(); add(); }}>
+      <span style={{ color: 'var(--accent)', display: 'flex' }}><Icon name="plus" size={20} stroke={2.4} /></span>
+      <input className="text-input" style={{ fontSize: 16 }} placeholder="Stap toevoegen" value={text} onChange={(e) => type(e.target.value)} onFocus={() => window.clearTimeout(timer.current)} onBlur={onBlur} enterKeyHint="done" />
+    </form>
+  );
+}
+
 /** Blok 'Stappen' op de projectpagina: afvinken, en met Wijzig ook hernoemen, verslepen en verwijderen. */
 export function StepsSection({ p, state, nav }: { p: Project; state: ProjectState; nav: Nav }) {
-  const [newStep, setNewStep] = useState('');
   // false = afvinken; true of het id van een stap = bewerken (met de cursor in die stap)
   const [editing, setEditing] = useState<boolean | string>(false);
   const rowsRef = useRef<HTMLDivElement>(null);
@@ -108,10 +136,7 @@ export function StepsSection({ p, state, nav }: { p: Project; state: ProjectStat
             </SwipeRow>
           ))}
         </div>
-        <form className={`inline-add${p.steps.length ? ' after' : ''}`} onSubmit={(e) => { e.preventDefault(); if (newStep.trim()) { addStep(p.id, newStep.trim()); setNewStep(''); } }}>
-          <span style={{ color: 'var(--accent)', display: 'flex' }}><Icon name="plus" size={20} stroke={2.4} /></span>
-          <input className="text-input" style={{ fontSize: 16 }} placeholder="Stap toevoegen" value={newStep} onChange={(e) => setNewStep(e.target.value)} enterKeyHint="done" />
-        </form>
+        <NewStep id={p.id} first={!p.steps.length} />
       </div>
       {p.steps.length === 0 && state !== 'klaar' && (
         <span className="row-sub" style={{ padding: '0 4px', fontSize: 13 }}>Vink je de laatste stap af, dan is het project vanzelf klaar.</span>

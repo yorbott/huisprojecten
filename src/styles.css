@@ -283,7 +283,11 @@ textarea.notes { width: 100%; min-height: 90px; border: 0; outline: 0; resize: n
 .points-card .big { font-size: 28px; font-weight: 700; }
 .level-up { font-size: 15px; font-weight: 700; animation: pop 0.6s 0.3s both cubic-bezier(0.2, 1.6, 0.4, 1); }
 
-.toast { position: fixed; left: 50%; bottom: calc(var(--safe-bottom) + 100px); transform: translateX(-50%); background: rgba(30,30,32,0.92); color: #fff; padding: 10px 16px; border-radius: 20px; font-size: 14px; z-index: 60; animation: fade-in 0.2s; }
+.toast {
+  /* binnen de app, die meekrimpt met het toetsenbord: zo valt de melding daar nooit achter */
+  position: absolute; left: 50%; bottom: calc(var(--safe-bottom) + 12px); transform: translateX(-50%); background: rgba(30,30,32,0.92); color: #fff; padding: 10px 16px; border-radius: 20px; font-size: 14px; z-index: 60; animation: fade-in 0.2s; transition: bottom 0.25s; }
+/* is de menubalk (56px) in beeld, dus geen projectpagina, sheet of toetsenbord? Dan erboven */
+html:not(.kb) .app:has(> .tabbar):not(:has(.sheet:not(.leaving))) .toast { bottom: calc(var(--safe-bottom) + 68px); }
 
 /* ---------- Rustige hints op kaarten ---------- */
 .hint { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; align-self: flex-start; }

@@ -521,6 +521,7 @@ export function setDeps(id: string, deps: Dep[]) {
 
 export function addStep(id: string, title: string) {
   const p = data.projects[id];
+  if (!p) return;
   const step: Step = { id: uid(), title, done: false };
   updateProject(id, { steps: [...p.steps, step] });
 }
