@@ -24,6 +24,7 @@ De app werkt daarna vanzelf bij: na elke wijziging, bij het openen en elke 45 se
 
 ## Wat zit erin (versie 0.1)
 
+- **Zo werkt de app**: een korte uitleg in beeld bij een leeg huis, die eindigt met het kiezen van je eerste klussen (later terug te vinden bij Instellingen)
 - **Nu**: je doel met de volgende stap, huis-level, wat er bezig is (de volgende stap vink je daar meteen af) en wat je nu kunt doen (beste keuze eerst), te filteren op tijd: een middag, een weekend of langer
 - **Plan**: trajecten met stap X van Y, losse klussen, doel met de route ernaartoe (met één advies voor de volgende stap) en de kosten daarvan, plus de impact/moeite-matrix
 - **Project**: eigen icoon (vanzelf gekozen op naam en ruimte), ontwerp met varianten (foto's, voordelen, nadelen, kosten), kosten (schatting, offertes, werkelijk), afhankelijkheden (moet eerst / liever eerst), stappen (hernoemen, verslepen, verwijderen) en notities

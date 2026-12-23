@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { bestScore, effortOf, estimate, formatRange, goalInfo, isForMe, isRecurring, nameWithRoom, nextInWords, pendingChoice, repeatLabel, roomOf, timeSlots, whoLabel, type Derived, type TimeSlot } from '../logic';
-import { dismissUnlock, getActor, replaceAll, useData, useDerived } from '../store';
+import { dismissUnlock, getActor, useData, useDerived } from '../store';
 import { useSyncConfig, useSyncStatus } from '../sync';
 import { BudgetCard, BudgetSheet } from './Budget';
-import { sampleData } from '../sample';
 import type { AppData, Project } from '../types';
-import { EFFORT_SHORT, Icon, ProjectIcon, ScreenShell, toast, useSticky } from '../ui';
+import { EFFORT_SHORT, Icon, ProjectIcon, ScreenShell, useSticky } from '../ui';
 import { SearchAndNew } from './Search';
 import { NextStep } from './Steps';
+import { loadExample } from './Welcome';
 import type { Nav } from '../App';
 
 /** Het ene label op een kaart: wat je moet weten voordat je dit project kiest. */
@@ -144,12 +144,10 @@ export function NuScreen({ nav }: { nav: Nav }) {
         <div className="empty">
           <div className="level-badge"><small>HUIS</small><b>1</b></div>
           <h2>Welkom thuis</h2>
-          <p>Zet hier alles neer wat je aan je huis wilt doen. Geef aan wat eerst moet, en de app zoekt zelf uit wat je nu kunt oppakken.</p>
-          <button className="btn primary" style={{ marginTop: 8 }} onClick={() => nav.openNew()}>Eerste project toevoegen</button>
-          {!shared && <button className="btn secondary" onClick={() => {
-            const undo = replaceAll(sampleData());
-            if (data.ideas.length) toast('Voorbeeldhuis geladen', { label: 'Herstel', onClick: undo });
-          }}>Bekijk een voorbeeldhuis</button>}
+          <p>Zet hier neer wat je aan je huis wilt doen.</p>
+          <button className="btn primary" style={{ marginTop: 8 }} onClick={() => nav.openWelcome('start')}>Kies je eerste klussen</button>
+          {!shared && <button className="btn secondary" onClick={loadExample}>Bekijk een voorbeeldhuis</button>}
+          <button className="link-btn" style={{ fontSize: 15, padding: 6 }} onClick={() => nav.openWelcome()}>Zo werkt de app</button>
         </div>
       ) : (
         <div className="stack" style={{ marginTop: 14, gap: 22 }}>

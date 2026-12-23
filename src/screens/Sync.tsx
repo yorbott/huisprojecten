@@ -2,12 +2,12 @@ import { useMemo, useState } from 'react';
 import QRCode from 'qrcode-terminal/vendor/QRCode/index.js';
 import QRErrorCorrectLevel from 'qrcode-terminal/vendor/QRCode/QRErrorCorrectLevel.js';
 import { connect, disconnect, pairCode, pairLink, readPairCode, setName, SyncError, syncNow, timeAgo, useSyncConfig, useSyncStatus } from '../sync';
+import { isStandalone } from '../device';
 import { Icon, Sheet, toast } from '../ui';
 import { getData, resetLocal } from '../store';
 import { QrScanner } from './Scanner';
 
 const TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new';
-const isStandalone = () => window.matchMedia?.('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 
 /** QR-code als SVG: altijd zwart op wit, ook in donkere modus, zodat elke camera hem leest. */
 export function QR({ text, size = 200 }: { text: string; size?: number }) {

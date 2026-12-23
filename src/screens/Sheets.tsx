@@ -161,7 +161,7 @@ export function CompletionSheet({ id, result, nav, onClose }: { id: string; resu
   );
 }
 
-export function SettingsSheet({ onClose }: { onClose: () => void }) {
+export function SettingsSheet({ onClose, onHelp }: { onClose: () => void; onHelp: () => void }) {
   const data = useData();
   const fileRef = useRef<HTMLInputElement>(null);
   const [confirmWipe, setConfirmWipe] = useState(false);
@@ -227,6 +227,11 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
           {budgetOpen && <BudgetSheet top onClose={() => setBudgetOpen(false)} />}
           {confirm && <ActionSheet over title={confirm.title} onClose={() => setConfirm(undefined)} actions={[{ label: confirm.label, destructive: true, onClick: confirm.run }]} />}
           <div className="sheet-body">
+            <button className="card pad tappable help-card" onClick={() => { close(); window.setTimeout(onHelp, 240); }}>
+              <span className="help-icon"><Icon name="sparkle" size={19} /></span>
+              <span className="row-main"><span style={{ fontSize: 16, fontWeight: 600 }}>Zo werkt de app</span><span className="row-sub">In een halve minuut</span></span>
+              <span className="chev"><Icon name="chevronRight" size={16} stroke={2.5} /></span>
+            </button>
             <div className="section">
               <div className="section-head"><span className="section-label">Samen</span></div>
               <div className="list">

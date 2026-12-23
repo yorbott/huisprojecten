@@ -42,6 +42,8 @@ const setStatus = (s: SyncStatus) => { status = s; emit(); };
 export const useSyncStatus = () => useSyncExternalStore(subscribe, () => status);
 export const useSyncConfig = () => useSyncExternalStore(subscribe, () => config);
 export const getSyncConfig = () => config;
+/** Is duidelijk wat er in huis staat? Bij samen gebruiken pas na de eerste keer bijwerken. */
+export const useHouseKnown = () => useSyncExternalStore(subscribe, () => !config || !!status.last);
 
 /* ---------- GitHub ---------- */
 

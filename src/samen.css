@@ -147,6 +147,10 @@
 .search-field::-webkit-search-cancel-button { display: none; }
 .search-clear { width: 18px; height: 18px; border-radius: 9px; border: 0; padding: 0; background: var(--text-3); color: var(--bg); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 
+/* ---------- Instellingen: uitleg ---------- */
+.help-card { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; text-align: left; font-size: inherit; color: inherit; }
+.help-icon { width: 34px; height: 34px; border-radius: 9px; background: linear-gradient(160deg, #ffb547, #f07a1a); color: #fff; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+
 /* ---------- Boven een open sheet ---------- */
 .sheet-backdrop.over { z-index: 55; }
 .action-sheet.over { z-index: 56; }

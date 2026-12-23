@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { dueText, effortOf, estimate, formatRange, goalInfo, impactOf, isRecurring, nameWithRoom, nextInWords, openChoice, repeatLabel, waitingFor, waitingText, pendingChoice, roomOf, variantEstimate, type Derived, type Traject } from '../logic';
+import { dueText, effortOf, estimate, formatRange, goalInfo, impactOf, isRecurring, nameWithRoom, nextInWords, nextStep, openChoice, repeatLabel, waitingFor, waitingText, pendingChoice, roomOf, variantEstimate, type Derived, type Traject } from '../logic';
 import { renameRoom, setGoal, setHideDone, useData, useDerived, useHideDone } from '../store';
 import type { AppData, Effort } from '../types';
 import { letter } from './Variants';
@@ -199,7 +199,7 @@ function TrajectCard({ t, nav }: { t: Traject; nav: Nav }) {
   const exp = useExperimental();
   const [open, setOpen] = useSticky(`traject:${t.id}`, false);
   const complete = t.done === t.ids.length;
-  const next = t.ids.find((i) => d.state[i] === 'bezig') ?? t.ids.find((i) => d.state[i] === 'beschikbaar');
+  const next = nextStep(t.ids, data, d);
   // ruimte alleen noemen als die afwijkt van waar het traject naar heet
   const inTraject = (i: string) => (t.name.startsWith(data.projects[i].room) ? data.projects[i].title : nameWithRoom(data.projects[i]));
   // staat de volgende stap bij een keuzepunt waarin nog niet gekozen is? Dan is de volgende stap: kiezen
@@ -388,14 +388,14 @@ function ProjectTree({ ids, room, nav, goalId, nextId }: { ids: string[]; /** ru
       orPills.push({ key: `${a}-${b}`, x: (x1 + x2) / 2, y: top(r) + NODE_H / 2, x1, x2 });
     }
   });
-  // in de boom van je doel: wat je nu kunt doen, met één advies
+  // wat je nu kunt doen; in de boom van je doel met één advies (het gevulde label)
   const choice = openChoice(nextId, d);
   const tagFor = (id: string): { text: string; tone?: 'busy' | 'also' } | undefined => {
-    if (!goalId || id === goalId) return undefined; // het doel heeft zijn eigen label
+    if (id === goalId) return undefined; // het doel heeft zijn eigen label
     if (d.state[id] === 'bezig') return { text: 'Bezig', tone: 'busy' };
-    if (choice?.includes(id)) return { text: 'Kies' };
+    if (openChoice(id, d)) return { text: 'Kies', tone: choice?.includes(id) ? undefined : 'also' };
     if (id === nextId) return { text: 'Volgende' };
-    return d.state[id] === 'beschikbaar' ? { text: 'Kan ook', tone: 'also' } : undefined;
+    return d.state[id] === 'beschikbaar' ? { text: goalId ? 'Kan ook' : 'Kan nu', tone: 'also' } : undefined;
   };
   // breder dan het scherm? Begin dan in het midden, je kunt opzij vegen
   const scrollRef = useRef<HTMLDivElement>(null);

@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { watchInstall } from './device';
 import { externalizePhotos, tidyPhotos } from './photos';
 import { loadData, reviveDue, saveNow } from './store';
 import { getSyncConfig, startSync } from './sync';
@@ -7,6 +8,7 @@ import { flushDrafts } from './ui';
 import { startUpdates } from './updates';
 import './styles.css';
 import './samen.css';
+import './welcome.css';
 
 // Houd de zichtbare schermhoogte bij. Als het toetsenbord opent, krimpt de app mee
 // en schuift het actieve invoerveld in beeld, net boven het toetsenbord.
@@ -68,3 +70,4 @@ loadData().then((ok) => {
 });
 
 startUpdates();
+watchInstall();

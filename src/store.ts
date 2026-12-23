@@ -289,6 +289,9 @@ export function useLoadState() {
   return useSyncExternalStore(subscribe, () => loadState);
 }
 
+/** Staat er nog niets in huis? (alleen een nieuwe weergave als dat verandert) */
+export const useIsEmpty = () => useSyncExternalStore(subscribe, () => !Object.keys(data.projects).length);
+
 export function useDerived() {
   const d = useData();
   const exp = useExperimental();

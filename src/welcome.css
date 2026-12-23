@@ -1,0 +1,126 @@
+/* Zo werkt de app: één toneel waarop dezelfde blokjes van plek veranderen */
+.welcome {
+  position: absolute; inset: 0; z-index: 35; display: flex; flex-direction: column; overflow: hidden;
+  padding: var(--safe-top) max(20px, calc(50% - 230px)) calc(var(--safe-bottom) + 16px);
+  background: linear-gradient(to bottom, var(--accent-soft), var(--bg) 62%);
+  animation: fade-in 0.25s ease-out; touch-action: pan-y;
+}
+.welcome.leaving { animation: ob-leave 0.32s ease-in forwards; pointer-events: none; }
+@keyframes ob-leave { to { opacity: 0; transform: scale(1.06); } }
+.ob-top { display: flex; align-items: center; justify-content: space-between; height: 48px; flex-shrink: 0; }
+.ob-top .link-btn { font-size: 16px; }
+.ob-fit { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.ob-text { text-align: center; flex-shrink: 0; min-height: 96px; padding: 6px 0 12px; }
+.ob-text.left { text-align: left; min-height: 0; padding: 0 4px 12px; }
+.ob-text h1 { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -0.4px; line-height: 1.15; text-wrap: balance; }
+.ob-text p { margin: 8px 0 0; font-size: 17px; line-height: 1.35; color: var(--text-2); text-wrap: balance; }
+.ob-text h1, .ob-text p { animation: ob-rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.ob-text p { animation-delay: 0.06s; }
+@keyframes ob-rise { from { opacity: 0; transform: translateY(10px); } }
+.ob-inline-plus { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 12px; background: var(--accent); color: #fff; vertical-align: middle; position: relative; top: -1.5px; margin: 0 2px; }
+.ob-bottom { flex-shrink: 0; display: flex; flex-direction: column; gap: 10px; }
+.ob-dots { display: flex; justify-content: center; gap: 2px; }
+.ob-dots button { width: 22px; height: 24px; padding: 0; border: 0; background: none; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.ob-dots button::before { content: ''; width: 8px; height: 8px; border-radius: 4px; background: var(--text-3); opacity: 0.45; transition: width 0.3s, background 0.3s, opacity 0.3s; }
+.ob-dots button.on { width: 34px; }
+.ob-dots button.on::before { width: 24px; background: var(--accent); opacity: 1; }
+.ob-links { display: flex; justify-content: space-around; gap: 12px; padding: 4px 0; }
+.ob-links .link-btn { font-size: 15px; }
+
+/* ---------- Toneel ---------- */
+.ob-stage { position: relative; flex-shrink: 0; }
+.ob-house, .ob-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.ob-house { transition: opacity 0.4s, transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); transform-origin: 50% 60%; }
+.ob-stage:not(.huis) .ob-house { opacity: 0; transform: scale(0.9); }
+.ob-house .fill { fill: var(--card); animation: fade-in 0.5s 0.35s both; }
+.ob-house .line { fill: none; stroke: var(--accent); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; animation: ob-draw 0.8s ease-out both; }
+.ob-house .line.thin { stroke: var(--sep); stroke-width: 2.5; animation-delay: 0.25s; }
+@keyframes ob-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.ob-lines path { fill: none; stroke: var(--text-3); stroke-width: 2.5; stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; transition: stroke-dashoffset 0.35s ease-out, stroke 0.3s, opacity 0.2s; }
+.volgorde .ob-lines path { stroke-dashoffset: 0; opacity: 1; }
+.ob-lines path.done { stroke: var(--green); }
+
+.ob-actor { position: absolute; left: 0; top: 0; width: 104px; height: 82px; transition: transform 0.65s cubic-bezier(0.3, 1.15, 0.4, 1), opacity 0.35s; }
+.ob-actor.gone { opacity: 0; pointer-events: none; }
+.ob-node {
+  position: relative; width: 100%; height: 100%; padding: 12px 4px 6px; border: 0; border-radius: 16px; background: transparent; color: var(--text); font: inherit; font-size: 13px; font-weight: 600;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; transition: background 0.35s, box-shadow 0.35s, transform 0.15s;
+  animation: ob-drop 0.7s cubic-bezier(0.3, 1.4, 0.5, 1) both;
+}
+@keyframes ob-drop { from { opacity: 0; transform: translateY(-120px) rotate(-14deg); } }
+/* een uitgeschakelde knop slikt tikken in; laat ze door naar het scherm eronder (vegen, slot overslaan) */
+.ob-node:disabled { color: var(--text); pointer-events: none; }
+.ob-node:not(.plain) { background: var(--card); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.07); }
+.ob-node.op_slot .ob-name { color: var(--text-2); }
+.ob-node.plain { padding: 2px; gap: 5px; }
+.ob-name { flex-shrink: 0; max-width: 100%; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.15; padding-bottom: 2px; margin-bottom: -2px; overflow-wrap: anywhere; }
+.ob-node.beschikbaar { cursor: pointer; box-shadow: 0 0 0 2px var(--accent), 0 2px 10px rgba(0, 0, 0, 0.07); }
+.ob-node.beschikbaar:active { transform: scale(0.95); }
+.ob-node.beschikbaar::before { content: ''; position: absolute; inset: 0; border-radius: 16px; box-shadow: 0 0 0 2px var(--accent); animation: ob-pulse 1.6s 1s ease-out infinite; pointer-events: none; }
+@keyframes ob-pulse { from { transform: scale(1); opacity: 0.7; } to { transform: scale(1.22, 1.28); opacity: 0; } }
+.ob-node.klaar { background: var(--green-soft); }
+.ob-node.klaar .p-badge { animation: pop 0.4s cubic-bezier(0.2, 1.8, 0.4, 1); }
+.ob-node .tree-tag { box-shadow: 0 0 0 2px var(--accent); animation: ob-tag 0.4s 0.15s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
+@keyframes ob-tag { from { opacity: 0; transform: translateX(-50%) scale(0.5); } }
+.ob-hand { position: absolute; left: 74px; top: 44px; color: var(--text); pointer-events: none; opacity: 0; animation: ob-hand 1.6s 1s ease-in-out infinite; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.25)); }
+.ob-hand svg { fill: var(--card); }
+@keyframes ob-hand { 0%, 100% { opacity: 1; transform: translate(6px, 8px); } 35%, 50% { opacity: 1; transform: translate(0, 0) scale(0.92); } }
+.ob-plus { position: absolute; left: 112px; top: 26px; font-size: 20px; font-weight: 800; color: var(--orange); pointer-events: none; animation: ob-plus 1.3s ease-out both; }
+@keyframes ob-plus { 0% { opacity: 0; transform: translateY(12px) scale(0.6); } 25% { opacity: 1; transform: translateY(0) scale(1.15); } 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(-22px); } }
+.ob-level { position: absolute; right: 4px; top: 4px; animation: bump 0.6s cubic-bezier(0.2, 1.8, 0.4, 1); }
+
+/* ---------- Vier plekken ---------- */
+.ob-tiles { position: absolute; inset: 4px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; pointer-events: none; }
+.ob-tile { background: var(--card); border-radius: 18px; padding: 12px 10px 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; opacity: 0; transform: scale(0.6); transition: transform 0.5s cubic-bezier(0.3, 1.4, 0.5, 1), opacity 0.25s; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05); }
+.plekken .ob-tile { opacity: 1; transform: none; }
+.ob-tile svg { overflow: visible; }
+.ob-tile > svg { width: 120px; height: 60px; margin-bottom: 4px; }
+.ob-tile b { display: flex; align-items: center; gap: 5px; font-size: 16px; color: var(--accent); }
+.ob-tile > span { font-size: 13px; color: var(--text-2); }
+.a-card { fill: var(--card-2); }
+.a-ring { fill: none; stroke: var(--text-3); stroke-width: 2; }
+.a-ink { fill: var(--text); opacity: 0.75; } .a-soft { fill: var(--text-3); opacity: 0.6; }
+.a-line { fill: none; stroke: var(--text-3); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.a-check { fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.a-dot { fill: var(--green); }
+.ob-tile .a-dot, .ob-tile .a-dot + .a-check { animation: ob-tick 3.2s infinite; transform-origin: 30px 30px; }
+@keyframes ob-tick { 0%, 35% { opacity: 0; transform: scale(0.4); } 45%, 92% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
+.a-glow { fill: #ffcc33; }
+.a-rays { fill: none; stroke: #ffb547; stroke-width: 2.6; stroke-linecap: round; animation: ob-rays 2.4s ease-in-out infinite; }
+@keyframes ob-rays { 0%, 100% { opacity: 0.2; } 50% { opacity: 1; } }
+
+/* ---------- Op het beginscherm ---------- */
+.ob-install { list-style: none; margin: 0; padding: 0; width: 100%; max-width: 320px; display: flex; flex-direction: column; gap: 14px; }
+.ob-install li { position: relative; display: flex; align-items: center; gap: 14px; background: var(--card); border-radius: 18px; padding: 14px 16px; font-size: 18px; animation: ob-focus 2.4s infinite; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05); }
+.ob-install li:not(:last-child)::after { content: ''; position: absolute; left: 38px; top: 100%; height: 14px; width: 3px; background: var(--accent); opacity: 0.35; }
+.ob-install-icon { width: 48px; height: 48px; border-radius: 13px; background: var(--accent-soft); color: var(--accent); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.ob-install-icon img { border-radius: 11px; }
+@keyframes ob-focus { 0%, 40%, 100% { box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05); transform: none; } 15% { box-shadow: 0 0 0 2px var(--accent); transform: scale(1.03); } }
+
+/* ---------- Je eerste klussen ---------- */
+.ob-start { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -20px; padding: 0 20px 12px; scrollbar-width: none; }
+.ob-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ob-choice { position: relative; display: flex; align-items: center; gap: 10px; min-height: 62px; padding: 10px 30px 10px 12px; border: 0; border-radius: 16px; background: var(--card); color: var(--text); font: inherit; font-size: 15px; font-weight: 600; line-height: 1.2; text-align: left; cursor: pointer; box-shadow: inset 0 0 0 2px transparent; transition: box-shadow 0.15s, background 0.15s, transform 0.12s; animation: ob-rise 0.4s calc(var(--i) * 0.035s) cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.ob-choice > span:nth-child(2) { min-width: 0; overflow-wrap: break-word; }
+.ob-choice:active { transform: scale(0.97); }
+.ob-choice.on { box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--card)); }
+.ob-choice .check { position: absolute; top: 8px; right: 8px; width: 20px; height: 20px; }
+.ob-choice .check.on { background: var(--accent); border-color: var(--accent); animation: pop 0.3s cubic-bezier(0.2, 1.8, 0.4, 1); }
+.ob-own { margin-top: 10px; }
+.ob-bottom.still { height: 84px; }
+@media (max-width: 359px) { .ob-choice { padding: 8px; gap: 8px; font-size: 14px; } .ob-choice .check:not(.on) { display: none; } .ob-choice .check { top: -4px; right: -4px; } }
+
+/* net begonnen: de kaarten komen één voor één je huis binnen */
+.app.arrive .screen .card { animation: ob-arrive 0.55s cubic-bezier(0.3, 1.25, 0.5, 1) both; animation-delay: 0.2s; }
+.app.arrive .screen .stack > .card:nth-child(2) { animation-delay: 0.3s; }
+.app.arrive .screen .stack > .card:nth-child(3) { animation-delay: 0.4s; }
+@keyframes ob-arrive { from { opacity: 0; transform: translateY(40px) scale(0.94); } }
+
+/* weinig hoogte of het toetsenbord open: minder lucht, zodat alles past */
+@media (max-height: 620px) { .ob-text { min-height: 84px; } .ob-text h1 { font-size: 26px; } .ob-text p { font-size: 16px; margin-top: 5px; } }
+.kb .ob-top, .kb .ob-dots, .kb .ob-links, .kb .ob-start .ob-text { display: none; }
+.kb .ob-start { padding-top: 12px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .welcome *, .welcome *::before, .app.arrive .screen .card { animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; transition-delay: 0s !important; }
+}

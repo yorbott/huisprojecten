@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { completeProject, removeIdea, useLoadState, type CompletionResult } from './store';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { completeProject, removeIdea, useIsEmpty, useLoadState, type CompletionResult } from './store';
 import { Icon, ToastHost } from './ui';
 import { NuScreen } from './screens/Nu';
 import { PlanScreen, RuimtesScreen } from './screens/Plan';
@@ -8,7 +8,9 @@ import { DetailScreen } from './screens/Detail';
 import { ProjectSheet, type SheetPrefill } from './screens/ProjectSheet';
 import { CompletionSheet, LevelSheet, SettingsSheet } from './screens/Sheets';
 import { SearchSheet } from './screens/Search';
-import { PairSheet } from './screens/Sync';
+import { PairSheet, SyncSheet } from './screens/Sync';
+import { Welcome } from './screens/Welcome';
+import { useHouseKnown } from './sync';
 
 type Tab = 'nu' | 'plan' | 'ruimtes' | 'ideeen';
 
@@ -21,6 +23,8 @@ export interface Nav {
   openSettings: () => void;
   openLevel: () => void;
   openSearch: () => void;
+  /** de uitleg, of meteen het kiezen van je eerste klussen */
+  openWelcome: (from?: 'uitleg' | 'start') => void;
 }
 
 type SheetState =
@@ -30,6 +34,7 @@ type SheetState =
   | { kind: 'settings' }
   | { kind: 'level' }
   | { kind: 'search' }
+  | { kind: 'sync' }
   | { kind: 'pair'; code: string };
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
@@ -54,6 +59,7 @@ export function App() {
     openSettings: () => setSheet({ kind: 'settings' }),
     openLevel: () => setSheet({ kind: 'level' }),
     openSearch: () => setSheet({ kind: 'search' }),
+    openWelcome: (from = 'uitleg') => setWelcome(from),
   };
 
   // koppellink geopend (QR-code gescand)? Dan meteen het koppelscherm tonen.
@@ -63,6 +69,23 @@ export function App() {
     history.replaceState(null, '', location.pathname + location.search);
     setSheet({ kind: 'pair', code });
   }, [loaded]);
+
+  // leeg huis bij het openen? Dan eerst laten zien hoe het werkt (of na het koppelscherm, als daar niets uit kwam)
+  const empty = useIsEmpty();
+  const known = useHouseKnown();
+  const [welcome, setWelcome] = useState<'uitleg' | 'start'>();
+  const [arriving, setArriving] = useState(false);
+  const decided = useRef(false);
+  useLayoutEffect(() => {
+    if (!loaded || !known || decided.current || sheet || location.hash.startsWith('#koppel=')) return;
+    decided.current = true;
+    if (empty) setWelcome('uitleg');
+  }, [loaded, known, sheet, empty]);
+  useEffect(() => {
+    if (!arriving) return;
+    const t = window.setTimeout(() => setArriving(false), 1600);
+    return () => window.clearTimeout(t);
+  }, [arriving]);
 
   if (loadState === 'fout') {
     return (
@@ -85,7 +108,7 @@ export function App() {
   };
 
   return (
-    <div className="app">
+    <div className={`app${arriving ? ' arrive' : ''}`}>
       {tab === 'nu' && <NuScreen nav={nav} />}
       {tab === 'plan' && <PlanScreen nav={nav} />}
       {tab === 'ruimtes' && <RuimtesScreen nav={nav} />}
@@ -109,10 +132,14 @@ export function App() {
       {sheet?.kind === 'new' && <ProjectSheet prefill={sheet.prefill} onClose={() => setSheet(undefined)} onCreated={(id) => { if (sheet.prefill?.ideaId) removeIdea(sheet.prefill.ideaId); nav.openProject(id); }} />}
       {sheet?.kind === 'edit' && <ProjectSheet editId={sheet.id} toEstimate={sheet.estimate} onClose={() => setSheet(undefined)} />}
       {sheet?.kind === 'done' && <CompletionSheet id={sheet.id} result={sheet.result} nav={nav} onClose={() => setSheet(undefined)} />}
-      {sheet?.kind === 'settings' && <SettingsSheet onClose={() => setSheet(undefined)} />}
+      {sheet?.kind === 'settings' && <SettingsSheet onHelp={() => setWelcome('uitleg')} onClose={() => setSheet(undefined)} />}
       {sheet?.kind === 'level' && <LevelSheet onClose={() => setSheet(undefined)} />}
       {sheet?.kind === 'search' && <SearchSheet onClose={() => setSheet(undefined)} onOpen={nav.openProject} />}
       {sheet?.kind === 'pair' && <PairSheet code={sheet.code} onClose={() => setSheet(undefined)} />}
+
+      {sheet?.kind === 'sync' && <SyncSheet onClose={() => setSheet(undefined)} />}
+
+      {welcome && <Welcome from={welcome} onClose={() => setWelcome(undefined)} onStarted={() => { setTab('nu'); setArriving(true); }} onPair={() => setSheet({ kind: 'sync' })} />}
 
       <ToastHost />
     </div>

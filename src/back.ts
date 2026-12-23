@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { isIOS } from './device';
 
 /**
  * Escape en de terugknop (Android, browser) sluiten wat bovenop ligt: een menu, een sheet, een projectpagina.
@@ -7,7 +8,6 @@ import { useEffect, useRef } from 'react';
  */
 type Layer = { close: () => void };
 const layers: Layer[] = [];
-const isIOS = typeof navigator !== 'undefined' && (/iP(hone|ad|od)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
 const useHistory = typeof window !== 'undefined' && typeof history !== 'undefined' && !isIOS;
 
 /** hoeveel stappen er nu van ons in de geschiedenis staan */
