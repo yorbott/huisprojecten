@@ -64,7 +64,7 @@ function PointsCelebration({ points, before, after }: { points: number; before: 
           {Array.from({ length: levelUp ? 36 : 18 }, (_, i) => {
             const angle = (i / (levelUp ? 36 : 18)) * Math.PI * 2;
             const dist = 70 + ((i * 37) % 60);
-            const colors = ['#ffb547', '#f07a1a', '#0a5fc9', '#1e8e3e', '#8e44ad'];
+            const colors = ['#ffb547', '#f07a1a', '#0c6580', '#1e8e3e', '#8e44ad'];
             return <span key={i} style={{ ['--dx' as string]: `${Math.cos(angle) * dist}px`, ['--dy' as string]: `${Math.sin(angle) * dist - 30}px`, ['--r' as string]: `${(i * 47) % 360}deg`, background: colors[i % colors.length], animationDelay: `${(i % 6) * 15}ms` }} />;
           })}
         </div>

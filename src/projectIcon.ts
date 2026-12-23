@@ -95,7 +95,7 @@ const ROOM_COLOR: Record<string, string> = {
 const PALETTE = ['#007aff', '#ff2d55', '#00c7be', '#ff9500', '#5856d6', '#34c759', '#af52de', '#a2845e'];
 
 export function roomColor(room?: string): string {
-  if (!room) return '#007aff';
+  if (!room) return '#0c6580'; // nog geen ruimte: de kleur van de app zelf
   if (ROOM_COLOR[room]) return ROOM_COLOR[room];
   let h = 0;
   for (const c of room) h = (h * 31 + c.charCodeAt(0)) >>> 0;

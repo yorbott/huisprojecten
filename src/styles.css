@@ -7,9 +7,10 @@
   --text: #000000;
   --text-2: #5e5e63;
   --text-3: #8e8e93;
-  --accent: #0a5fc9;
-  --accent-soft: #e8f0fc;
-  --accent-text: #0a4fa6;
+  /* petrol, iets blauwer dan het logo: zo blijft het duidelijk anders dan het groen van 'klaar' */
+  --accent: #0c6580;
+  --accent-soft: #e2eff4;
+  --accent-text: #0a5068;
   --green: #1e8e3e;
   --green-soft: #eaf5ec;
   --green-text: #1a6e33;
@@ -38,9 +39,9 @@
     --text: #ffffff;
     --text-2: #aeaeb2;
     --text-3: #8e8e93;
-    --accent: #3d8bff;
-    --accent-soft: #10284a;
-    --accent-text: #8ab8ff;
+    --accent: #1f97aa;
+    --accent-soft: #0b2d38;
+    --accent-text: #86d0e0;
     --green: #30a14e;
     --green-soft: #12301b;
     --green-text: #7fd394;

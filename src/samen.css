@@ -81,7 +81,7 @@
 /* ---------- Melding met actie ---------- */
 .toast.with-action { display: flex; align-items: center; gap: 14px; padding: 8px 8px 8px 16px; white-space: nowrap; max-width: calc(100vw - 32px); }
 .toast.with-action > span { overflow: hidden; text-overflow: ellipsis; }
-.toast-action { background: none; border: 0; color: #64b5ff; font-weight: 600; font-size: 14px; padding: 6px 8px; cursor: pointer; }
+.toast-action { background: none; border: 0; color: #7fd0df; font-weight: 600; font-size: 14px; padding: 6px 8px; cursor: pointer; }
 
 /* ---------- Doel ---------- */
 .goal-empty { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; text-align: left; font-size: inherit; }

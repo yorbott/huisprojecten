@@ -35,8 +35,11 @@ for (const f of ['app.js', 'app.css', 'index.html', 'sw.js', 'manifest.webmanife
 const version = hash.digest('hex').slice(0, 10);
 const sw = await readFile(`${out}/sw.js`, 'utf8');
 await writeFile(`${out}/sw.js`, sw.replace('__VERSION__', version));
-const html = await readFile(`${out}/index.html`, 'utf8');
-await writeFile(`${out}/index.html`, html.replaceAll('__VERSION__', version));
+// ook in de verwijzingen naar het logo, zodat een nieuw logo niet door een oude kopie wordt tegengehouden
+for (const f of ['index.html', 'manifest.webmanifest']) {
+  const text = await readFile(`${out}/${f}`, 'utf8');
+  await writeFile(`${out}/${f}`, text.replaceAll('__VERSION__', version));
+}
 
 // app-iconen uit het SVG-bestand
 try {
